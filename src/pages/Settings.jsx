@@ -21,6 +21,11 @@ const OVERLAY_LEVELS = [
   { value: 0.85, label: 'อ่านชัด' },
 ]
 
+const IMAGE_FIT_OPTIONS = [
+  { value: 'ambient', label: 'พอดีภาพ + ฉากหลังเบลอ', desc: 'ไม่ตัดขอบตัวอักษรในโปสเตอร์ (แนะนำ)' },
+  { value: 'cover', label: 'ขยายเต็มกรอบ (Cover)', desc: 'ซูมเต็มพื้นที่จอ ตัดขอบส่วนเกินออก' },
+]
+
 const TICKER_PRESETS = [
   'บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด — ยินดีต้อนรับแขกผู้มาเยือนทุกท่าน',
   'กรุณาตรวจสอบตารางการใช้ห้องประชุมก่อนเข้าใช้งาน และปิดไฟ-เครื่องปรับอากาศทุกครั้งหลังเลิกประชุม',
@@ -35,6 +40,7 @@ const DEFAULT_SETTINGS = {
   show_header_overlay: true,
   show_footer_ticker: true,
   overlay_opacity: 0.7,
+  image_fit: 'ambient',
   ticker_text: th.settings.tickerPlaceholder,
 }
 
@@ -46,6 +52,7 @@ export default function Settings() {
   const [message, setMessage] = useState({ type: '', text: '' })
   const [previewImages, setPreviewImages] = useState([])
   const [overlaySupported, setOverlaySupported] = useState(true)
+  const [imageFitSupported, setImageFitSupported] = useState(true)
 
   useEffect(() => {
     fetchSettings()
@@ -66,6 +73,7 @@ export default function Settings() {
       if (error && error.code !== 'PGRST116') throw error
       if (data) {
         setOverlaySupported(Object.hasOwn(data, 'overlay_opacity'))
+        setImageFitSupported(Object.hasOwn(data, 'image_fit'))
         const loaded = {
           slide_interval: data.slide_interval,
           transition_effect: data.transition_effect,
@@ -74,6 +82,7 @@ export default function Settings() {
           show_header_overlay: data.show_header_overlay,
           show_footer_ticker: data.show_footer_ticker,
           overlay_opacity: data.overlay_opacity ?? DEFAULT_SETTINGS.overlay_opacity,
+          image_fit: data.image_fit ?? DEFAULT_SETTINGS.image_fit,
           ticker_text: data.ticker_text,
         }
         setSettings(loaded)
@@ -95,6 +104,7 @@ export default function Settings() {
       settings.show_header_overlay !== initialSettings.show_header_overlay ||
       settings.show_footer_ticker !== initialSettings.show_footer_ticker ||
       settings.overlay_opacity !== initialSettings.overlay_opacity ||
+      settings.image_fit !== initialSettings.image_fit ||
       settings.ticker_text !== initialSettings.ticker_text,
     [settings, initialSettings]
   )
@@ -115,6 +125,7 @@ export default function Settings() {
         show_footer_ticker: settings.show_footer_ticker,
         ticker_text: settings.ticker_text,
         ...(overlaySupported ? { overlay_opacity: settings.overlay_opacity } : {}),
+        ...(imageFitSupported ? { image_fit: settings.image_fit } : {}),
       }
 
       const saveValues = (values) =>
@@ -127,22 +138,43 @@ export default function Settings() {
 
       let { error } = await saveValues(payload)
       let opacitySaved = overlaySupported
+      let fitSaved = imageFitSupported
 
-      if (error && /overlay_opacity/.test(error.message) && /schema cache/i.test(error.message)) {
+      if (error && /(overlay_opacity|image_fit)/.test(error.message) && /(schema cache|column)/i.test(error.message)) {
         const fallback = { ...payload }
-        delete fallback.overlay_opacity
+        if (/overlay_opacity/.test(error.message)) {
+          delete fallback.overlay_opacity
+          opacitySaved = false
+          setOverlaySupported(false)
+        }
+        if (/image_fit/.test(error.message)) {
+          delete fallback.image_fit
+          fitSaved = false
+          setImageFitSupported(false)
+        }
         const fallbackResult = await saveValues(fallback)
         error = fallbackResult.error
-        opacitySaved = false
-        setOverlaySupported(false)
+        if (error && /(overlay_opacity|image_fit)/.test(error.message) && /(schema cache|column)/i.test(error.message)) {
+          delete fallback.overlay_opacity
+          delete fallback.image_fit
+          opacitySaved = false
+          fitSaved = false
+          setOverlaySupported(false)
+          setImageFitSupported(false)
+          const secondFallback = await saveValues(fallback)
+          error = secondFallback.error
+        }
       }
       if (error) throw error
 
       setInitialSettings(settings)
       setMessage(
-        opacitySaved
+        opacitySaved && fitSaved
           ? { type: 'success', text: th.settings.saved }
-          : { type: 'warning', text: 'บันทึกค่าอื่นแล้ว แต่ยังบันทึกความทึบไม่ได้: กรุณารัน SQL migration บน Supabase' }
+          : {
+              type: 'warning',
+              text: 'บันทึกค่าหลักแล้ว แต่ต้องรัน SQL migration (overlay_opacity / image_fit) บน Supabase ก่อนจึงจะบันทึกตัวเลือกภาพ/ความทึบถาวรได้',
+            }
       )
     } catch (err) {
       setMessage({ type: 'error', text: err.message })
@@ -242,6 +274,28 @@ export default function Settings() {
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+
+            <div className="mt-6 border-t border-slate-200/70 pt-5">
+              <p className="mb-2.5 text-sm font-semibold text-slate-700">การจัดวางสัดส่วนภาพโปสเตอร์</p>
+              <div className="grid gap-2.5 sm:grid-cols-2" role="group" aria-label="การจัดวางสัดส่วนภาพโปสเตอร์">
+                {IMAGE_FIT_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => update('image_fit', option.value)}
+                    aria-pressed={settings.image_fit === option.value}
+                    className={`rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                      settings.image_fit === option.value
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-primary/40'
+                    }`}
+                  >
+                    <p className="text-sm font-semibold">{option.label}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">{option.desc}</p>
+                  </button>
+                ))}
               </div>
             </div>
           </GlassCard>

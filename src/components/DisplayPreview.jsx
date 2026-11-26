@@ -15,6 +15,7 @@ export default function DisplayPreview({ settings, images }) {
 
   const image = images[index % images.length]
   const previousImage = previousIndex === null ? null : images[previousIndex % images.length]
+  const isAmbient = settings.image_fit !== 'cover'
 
   useEffect(() => {
     let active = true
@@ -65,6 +66,8 @@ export default function DisplayPreview({ settings, images }) {
       id: room.id,
       name: getRoomDisplayName(room.name),
       isBusy: Boolean(status?.isBusy),
+      isStartingSoon: Boolean(!status?.isBusy && status?.isStartingSoon),
+      minutesUntilStart: status?.nextBooking?.minutesUntilStart,
     }
   })
 
@@ -111,10 +114,18 @@ export default function DisplayPreview({ settings, images }) {
         <img className="settings-preview-brand-background" src="/display-brand-bg.png" alt="" />
         {image ? (
           <>
+            {isAmbient && (
+              <img
+                className="settings-preview-backdrop"
+                src={image.image_url}
+                alt=""
+                aria-hidden="true"
+              />
+            )}
             {animating && previousImage && (
               <img
                 key={previousImage.id}
-                className="settings-preview-image"
+                className={`settings-preview-image ${isAmbient ? 'settings-preview-image--ambient' : ''}`}
                 src={previousImage.image_url}
                 alt=""
                 aria-hidden="true"
@@ -122,7 +133,7 @@ export default function DisplayPreview({ settings, images }) {
             )}
             <img
               key={image.id}
-              className={`settings-preview-image ${animating ? `settings-preview-image--${settings.transition_effect}` : ''}`}
+              className={`settings-preview-image ${isAmbient ? 'settings-preview-image--ambient' : ''} ${animating ? `settings-preview-image--${settings.transition_effect}` : ''}`}
               src={image.image_url}
               alt={image.title || 'ภาพโปสเตอร์ตัวอย่าง'}
             />
@@ -144,8 +155,16 @@ export default function DisplayPreview({ settings, images }) {
             previewRooms.map((room) => (
               <div key={room.id}>
                 <span className="truncate">{room.name}</span>
-                <strong className={room.isBusy ? 'settings-preview-badge--busy' : ''}>
-                  ● {room.isBusy ? 'ไม่ว่าง' : 'ว่าง'}
+                <strong
+                  className={
+                    room.isBusy
+                      ? 'settings-preview-badge--busy'
+                      : room.isStartingSoon
+                        ? 'settings-preview-badge--soon'
+                        : ''
+                  }
+                >
+                  ● {room.isBusy ? 'กำลังใช้งาน' : room.isStartingSoon ? `เริ่ม ${room.minutesUntilStart} น.` : 'ว่าง'}
                 </strong>
               </div>
             ))

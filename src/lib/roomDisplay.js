@@ -1,5 +1,7 @@
 import { supabaseBooking } from './supabaseBooking'
 
+export const SOON_THRESHOLD_MINUTES = 15
+
 export const ROOM_NAME_MAP = {
   'ห้องประชุมชั้นล่าง': 'ห้อง CONFERENCE',
 }
@@ -61,15 +63,24 @@ export function computeRoomStatusMap(rooms = [], bookings = [], nowMs = Date.now
       }
     }
 
+    let nextBookingInfo = null
+    let isStartingSoon = false
+    if (!activeBooking && nextBooking) {
+      const nextStartMs = new Date(nextBooking.start_time).getTime()
+      const minutesUntilStart = Math.max(1, Math.ceil((nextStartMs - nowMs) / 60_000))
+      isStartingSoon = minutesUntilStart <= SOON_THRESHOLD_MINUTES
+      nextBookingInfo = {
+        topic: nextBooking.title,
+        time_start: formatBangkokTime(nextBooking.start_time),
+        minutesUntilStart,
+      }
+    }
+
     map[room.id] = {
       isBusy: Boolean(activeBooking),
+      isStartingSoon,
       booking: bookingDetails,
-      nextBooking: nextBooking
-        ? {
-            topic: nextBooking.title,
-            time_start: formatBangkokTime(nextBooking.start_time),
-          }
-        : null,
+      nextBooking: nextBookingInfo,
     }
   })
 

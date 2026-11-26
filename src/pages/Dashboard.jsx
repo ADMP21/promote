@@ -192,28 +192,36 @@ export default function Dashboard() {
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {bookingState.rooms.map((room) => {
-              const info = bookingState.statusMap[room.id] ?? { isBusy: false, booking: null, nextBooking: null }
+              const info = bookingState.statusMap[room.id] ?? {
+                isBusy: false,
+                isStartingSoon: false,
+                booking: null,
+                nextBooking: null,
+              }
+              const cardTheme = info.isBusy
+                ? 'border-red-200/80 bg-red-50/50'
+                : info.isStartingSoon
+                  ? 'border-amber-200/80 bg-amber-50/50'
+                  : 'border-emerald-200/80 bg-emerald-50/40'
+              const badgeTheme = info.isBusy
+                ? 'bg-red-100 text-red-700'
+                : info.isStartingSoon
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'bg-emerald-100 text-emerald-700'
+              const badgeLabel = info.isBusy
+                ? 'กำลังใช้งาน'
+                : info.isStartingSoon
+                  ? `เริ่ม ${info.nextBooking.minutesUntilStart} น.`
+                  : 'ว่าง'
+
               return (
-                <div
-                  key={room.id}
-                  className={`rounded-2xl border p-4 transition-colors ${
-                    info.isBusy
-                      ? 'border-red-200/80 bg-red-50/50'
-                      : 'border-emerald-200/80 bg-emerald-50/40'
-                  }`}
-                >
+                <div key={room.id} className={`rounded-2xl border p-4 transition-colors ${cardTheme}`}>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <p className="truncate text-sm font-bold text-slate-800">
                       {getRoomDisplayName(room.name)}
                     </p>
-                    <span
-                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        info.isBusy
-                          ? 'bg-red-100 text-red-700'
-                          : 'bg-emerald-100 text-emerald-700'
-                      }`}
-                    >
-                      {info.isBusy ? 'ไม่ว่าง' : 'ว่าง'}
+                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badgeTheme}`}>
+                      {badgeLabel}
                     </span>
                   </div>
 

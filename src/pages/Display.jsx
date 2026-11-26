@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Building2, CalendarClock, Clock3, FileText, Maximize2, Megaphone, Pause, UserRound, WifiOff } from 'lucide-react'
+import {
+  Building2,
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  FileText,
+  Maximize2,
+  Megaphone,
+  Minimize2,
+  Pause,
+  Play,
+  UserRound,
+  WifiOff,
+} from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { supabaseBooking } from '../lib/supabaseBooking'
 import { preloadImage, pruneImageCache } from '../lib/preloadImage'
 import { computeRoomStatusMap, fetchBookingSnapshot, getRoomDisplayName } from '../lib/roomDisplay'
 import { isImageScheduledNow } from '../lib/imageSchedule'
 import DisplayClock from '../components/DisplayClock'
+import BookingQrBadge from '../components/BookingQrBadge'
 import { th } from '../i18n/th'
 
 const TRANSITION_MS = 1000
@@ -19,6 +34,7 @@ const DEFAULT_SETTINGS = {
   show_header_overlay: true,
   show_footer_ticker: true,
   overlay_opacity: 0.7,
+  image_fit: 'ambient',
   ticker_text: 'บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด',
 }
 
@@ -112,6 +128,7 @@ export default function Display() {
           show_header_overlay: data.show_header_overlay,
           show_footer_ticker: data.show_footer_ticker,
           overlay_opacity: data.overlay_opacity ?? DEFAULT_SETTINGS.overlay_opacity,
+          image_fit: data.image_fit ?? DEFAULT_SETTINGS.image_fit,
           ticker_text: data.ticker_text,
         })
       }
@@ -279,6 +296,18 @@ export default function Display() {
     clearTimeout(animationRef.current)
   }, [])
 
+  const commitSlideChange = useCallback((targetIndex) => {
+    setAnimating(true)
+    setPrevIndex(currentIndex)
+    setCurrentIndex(targetIndex)
+    clearTimeout(animationRef.current)
+    animationRef.current = setTimeout(() => {
+      setAnimating(false)
+      setPrevIndex(null)
+      transitionPendingRef.current = false
+    }, TRANSITION_MS)
+  }, [currentIndex])
+
   const stepSlide = useCallback(
     async (direction) => {
       if (images.length <= 1 || transitionPendingRef.current) return
@@ -301,17 +330,25 @@ export default function Display() {
         return
       }
 
-      setAnimating(true)
-      setPrevIndex(currentIndex)
-      setCurrentIndex(targetIndex)
-      clearTimeout(animationRef.current)
-      animationRef.current = setTimeout(() => {
-        setAnimating(false)
-        setPrevIndex(null)
-        transitionPendingRef.current = false
-      }, TRANSITION_MS)
+      commitSlideChange(targetIndex)
     },
-    [images, currentIndex]
+    [images, currentIndex, commitSlideChange]
+  )
+
+  const goToIndex = useCallback(
+    async (targetIndex) => {
+      if (targetIndex === currentIndex || images.length <= 1 || transitionPendingRef.current) return
+      transitionPendingRef.current = true
+      const playlistVersion = playlistVersionRef.current
+      const ready = await preloadImage(images[targetIndex].image_url)
+      if (playlistVersion !== playlistVersionRef.current) return
+      if (!ready) {
+        transitionPendingRef.current = false
+        return
+      }
+      commitSlideChange(targetIndex)
+    },
+    [images, currentIndex, commitSlideChange]
   )
 
   const goToNext = useCallback(() => stepSlide(1), [stepSlide])
@@ -350,16 +387,26 @@ export default function Display() {
     if (!image) return null
     const transition = settings.transition_effect || 'fade'
     const stateClass = type === 'static' ? '' : `display-slide--${type}`
+    const isAmbient = settings.image_fit !== 'cover'
 
     return (
       <div
-        key={image.id}
+        key={`${image.id}-${type === 'exit' ? 'exit' : 'active'}`}
         className={`display-slide display-slide--${transition} ${stateClass}`}
       >
+        {isAmbient && (
+          <img
+            src={image.image_url}
+            alt=""
+            aria-hidden="true"
+            className="display-slide-backdrop"
+            draggable={false}
+          />
+        )}
         <img
           src={image.image_url}
           alt={image.title}
-          className={`display-slide-img display-slide-img--kenburns ${isPaused ? 'display-slide-img--paused' : ''}`}
+          className={`display-slide-img ${isAmbient ? 'display-slide-img--ambient' : ''} display-slide-img--kenburns ${isPaused ? 'display-slide-img--paused' : ''}`}
           style={{ '--slide-duration': `${Math.max(4, settings.slide_interval)}s` }}
           draggable={false}
         />
@@ -372,7 +419,11 @@ export default function Display() {
   const hasTicker = settings.show_footer_ticker && settings.ticker_text
   const hasRooms = rooms.length > 0
   const busyCount = rooms.reduce((count, room) => count + (roomStatusMap[room.id]?.isBusy ? 1 : 0), 0)
-  const freeCount = rooms.length - busyCount
+  const soonCount = rooms.reduce(
+    (count, room) => count + (!roomStatusMap[room.id]?.isBusy && roomStatusMap[room.id]?.isStartingSoon ? 1 : 0),
+    0
+  )
+  const freeCount = rooms.length - busyCount - soonCount
 
   return (
     <div
@@ -408,25 +459,71 @@ export default function Display() {
               ออฟไลน์ — กำลังเชื่อมต่อใหม่
             </span>
           )}
-          {(images.length > 1 || isPaused) && images.length > 0 && (
-            <span className="display-slide-counter">
-              {isPaused && <Pause aria-hidden="true" />}
-              <span>
-                {currentIndex + 1} / {images.length}
-              </span>
+          {isPaused && images.length > 0 && (
+            <span className="display-paused-pill">
+              <Pause aria-hidden="true" />
+              หยุดชั่วคราว
             </span>
+          )}
+          {images.length > 1 && (
+            <div className="display-slide-dots" role="tablist" aria-label="ตัวเลือกสไลด์">
+              {images.map((img, idx) => (
+                <button
+                  key={img.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === currentIndex}
+                  aria-label={`สไลด์ที่ ${idx + 1}: ${img.title}`}
+                  onClick={() => goToIndex(idx)}
+                  className={`display-slide-dot ${idx === currentIndex ? 'display-slide-dot--active' : ''}`}
+                />
+              ))}
+            </div>
           )}
         </div>
       )}
 
+      <div className={`display-hud ${cursorHidden ? 'display-hud--hidden' : ''}`} aria-label="ควบคุมหน้าจอ">
+        {images.length > 1 && (
+          <>
+            <button type="button" onClick={goToPrev} title="สไลด์ก่อนหน้า (←)" aria-label="สไลด์ก่อนหน้า">
+              <ChevronLeft aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPaused((prev) => !prev)}
+              title={isPaused ? 'เล่นต่อ (Space)' : 'หยุดชั่วคราว (Space)'}
+              aria-label={isPaused ? 'เล่นต่อ' : 'หยุดชั่วคราว'}
+            >
+              {isPaused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+            </button>
+            <button type="button" onClick={goToNext} title="สไลด์ถัดไป (→)" aria-label="สไลด์ถัดไป">
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title={isFullscreen ? 'ออกจากเต็มจอ (F)' : 'เปิดเต็มจอ (F)'}
+          aria-label={isFullscreen ? 'ออกจากเต็มจอ' : 'เปิดเต็มจอ'}
+        >
+          {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+        </button>
+      </div>
+
       <main className="display-stage">
         {images.length === 0 ? (
           <div className="display-empty-state">
-            <div className="display-empty-badge">{th.display.noContent}</div>
+            <div className="display-empty-card">
+              <img src="/cm-logo.png" alt="CM Logo" className="display-empty-logo" draggable={false} />
+              <p className="display-empty-welcome">ยินดีต้อนรับสู่ บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด</p>
+              <p className="display-empty-sub">{th.display.noContent}</p>
+            </div>
           </div>
         ) : (
           <div className="display-media-frame">
-            {animating && renderSlide(previousImage, 'static')}
+            {animating && renderSlide(previousImage, 'exit')}
             {renderSlide(currentImage, animating ? 'enter' : 'static')}
             {images.length > 1 && (
               <div className="display-slide-progress" aria-hidden="true">
@@ -448,39 +545,67 @@ export default function Display() {
               <Building2 aria-hidden="true" />
               สถานะห้องประชุม
             </span>
-            <div className="display-rooms-summary">
-              <span className="display-rooms-summary-item display-rooms-summary-item--free">
-                ว่าง {freeCount}
-              </span>
-              <span className="display-rooms-summary-item display-rooms-summary-item--busy">
-                กำลังใช้งาน {busyCount}
-              </span>
+            <div className="display-rooms-header-right">
+              <div className="display-rooms-summary">
+                <span className="display-rooms-summary-item display-rooms-summary-item--free">
+                  ว่าง {freeCount}
+                </span>
+                {soonCount > 0 && (
+                  <span className="display-rooms-summary-item display-rooms-summary-item--soon">
+                    ใกล้เริ่ม {soonCount}
+                  </span>
+                )}
+                <span className="display-rooms-summary-item display-rooms-summary-item--busy">
+                  กำลังใช้งาน {busyCount}
+                </span>
+              </div>
+              <BookingQrBadge />
             </div>
           </div>
 
           <div className="display-rooms-grid">
             {rooms.map((room) => {
-              const status = roomStatusMap[room.id] ?? { isBusy: false, booking: null, nextBooking: null }
-              const { isBusy, booking, nextBooking } = status
+              const status = roomStatusMap[room.id] ?? {
+                isBusy: false,
+                isStartingSoon: false,
+                booking: null,
+                nextBooking: null,
+              }
+              const { isBusy, isStartingSoon, booking, nextBooking } = status
+              const cardModifier = isBusy
+                ? 'display-room-card--busy'
+                : isStartingSoon
+                  ? 'display-room-card--soon'
+                  : 'display-room-card--free'
+              const statusModifier = isBusy
+                ? 'display-room-status--busy'
+                : isStartingSoon
+                  ? 'display-room-status--soon'
+                  : 'display-room-status--free'
+              const statusLabel = isBusy
+                ? 'กำลังใช้งาน'
+                : isStartingSoon
+                  ? `เริ่มใน ${nextBooking.minutesUntilStart} น.`
+                  : 'ว่าง'
 
               return (
                 <article
                   key={room.id || room.name}
-                  className={`display-room-card ${isBusy ? 'display-room-card--busy' : 'display-room-card--free'}`}
+                  className={`display-room-card ${cardModifier}`}
                 >
                   <div className="display-room-heading">
                     <div className="display-room-title-wrap">
                       <h2 className="display-room-name">{getRoomDisplayName(room.name)}</h2>
-                      <div className={`display-room-status ${isBusy ? 'display-room-status--busy' : 'display-room-status--free'}`}>
+                      <div className={`display-room-status ${statusModifier}`}>
                         <span className="display-room-dot" aria-hidden="true" />
-                        <span>{isBusy ? 'กำลังใช้งาน' : 'ว่าง'}</span>
+                        <span>{statusLabel}</span>
                       </div>
                     </div>
                   </div>
 
                   {!isBusy && (
                     <div className="display-room-free-info">
-                      <p className="display-room-ready">
+                      <p className={`display-room-ready ${isStartingSoon ? 'display-room-ready--soon' : ''}`}>
                         {nextBooking ? `ว่างจนถึง ${nextBooking.time_start}` : 'พร้อมใช้งาน'}
                       </p>
                       {nextBooking?.topic && (
