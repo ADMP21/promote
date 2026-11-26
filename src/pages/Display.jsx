@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarClock, Clock3, FileText, Maximize2, Pause, UserRound, WifiOff } from 'lucide-react'
+import { Building2, CalendarClock, Clock3, FileText, Maximize2, Megaphone, Pause, UserRound, WifiOff } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { supabaseBooking } from '../lib/supabaseBooking'
 import { preloadImage, pruneImageCache } from '../lib/preloadImage'
@@ -371,6 +371,8 @@ export default function Display() {
   const previousImage = prevIndex !== null ? images[prevIndex] : null
   const hasTicker = settings.show_footer_ticker && settings.ticker_text
   const hasRooms = rooms.length > 0
+  const busyCount = rooms.reduce((count, room) => count + (roomStatusMap[room.id]?.isBusy ? 1 : 0), 0)
+  const freeCount = rooms.length - busyCount
 
   return (
     <div
@@ -441,86 +443,109 @@ export default function Display() {
 
       {hasRooms && (
         <section className="display-rooms" aria-label="สถานะห้องประชุม">
-          {rooms.map((room) => {
-            const status = roomStatusMap[room.id] ?? { isBusy: false, booking: null, nextBooking: null }
-            const { isBusy, booking, nextBooking } = status
+          <div className="display-rooms-header">
+            <span className="display-rooms-title">
+              <Building2 aria-hidden="true" />
+              สถานะห้องประชุม
+            </span>
+            <div className="display-rooms-summary">
+              <span className="display-rooms-summary-item display-rooms-summary-item--free">
+                ว่าง {freeCount}
+              </span>
+              <span className="display-rooms-summary-item display-rooms-summary-item--busy">
+                กำลังใช้งาน {busyCount}
+              </span>
+            </div>
+          </div>
 
-            return (
-              <article
-                key={room.id || room.name}
-                className={`display-room-card ${isBusy ? 'display-room-card--busy' : 'display-room-card--free'}`}
-              >
-                <div className="display-room-heading">
-                  <div className="display-room-title-wrap">
-                    <h2 className="display-room-name">{getRoomDisplayName(room.name)}</h2>
-                    <div className={`display-room-status ${isBusy ? 'display-room-status--busy' : 'display-room-status--free'}`}>
-                      <span className="display-room-dot" aria-hidden="true" />
-                      <span>{isBusy ? 'ไม่ว่าง' : 'ว่าง'}</span>
+          <div className="display-rooms-grid">
+            {rooms.map((room) => {
+              const status = roomStatusMap[room.id] ?? { isBusy: false, booking: null, nextBooking: null }
+              const { isBusy, booking, nextBooking } = status
+
+              return (
+                <article
+                  key={room.id || room.name}
+                  className={`display-room-card ${isBusy ? 'display-room-card--busy' : 'display-room-card--free'}`}
+                >
+                  <div className="display-room-heading">
+                    <div className="display-room-title-wrap">
+                      <h2 className="display-room-name">{getRoomDisplayName(room.name)}</h2>
+                      <div className={`display-room-status ${isBusy ? 'display-room-status--busy' : 'display-room-status--free'}`}>
+                        <span className="display-room-dot" aria-hidden="true" />
+                        <span>{isBusy ? 'กำลังใช้งาน' : 'ว่าง'}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {!isBusy && (
-                  <div className="display-room-free-info">
-                    <p className="display-room-ready">
-                      {nextBooking ? `ว่างจนถึง ${nextBooking.time_start}` : 'พร้อมใช้งาน'}
-                    </p>
-                    {nextBooking?.topic && (
-                      <p className="display-room-next">
-                        <CalendarClock aria-hidden="true" />
-                        <span>ถัดไป: {nextBooking.topic}</span>
+                  {!isBusy && (
+                    <div className="display-room-free-info">
+                      <p className="display-room-ready">
+                        {nextBooking ? `ว่างจนถึง ${nextBooking.time_start}` : 'พร้อมใช้งาน'}
                       </p>
-                    )}
-                  </div>
-                )}
-
-                {isBusy && booking && (
-                  <div className="display-room-details">
-                    {booking.topic && (
-                      <p><FileText aria-hidden="true" /><span>{booking.topic}</span></p>
-                    )}
-                    {booking.booked_by && (
-                      <p><UserRound aria-hidden="true" /><span>{booking.booked_by}</span></p>
-                    )}
-                    {(booking.time_start || booking.time_end) && (
-                      <p className="display-room-time">
-                        <Clock3 aria-hidden="true" />
-                        <span>
-                          {booking.time_start || ''}{booking.time_start && booking.time_end ? ' – ' : ''}{booking.time_end || ''}
-                        </span>
-                        {booking.remainingLabel && (
-                          <em className="display-room-remaining">{booking.remainingLabel}</em>
-                        )}
-                      </p>
-                    )}
-                    <div className="display-room-progress" aria-hidden="true">
-                      <div
-                        className="display-room-progress-fill"
-                        style={{ width: `${booking.progressPercent}%` }}
-                      />
+                      {nextBooking?.topic && (
+                        <p className="display-room-next">
+                          <CalendarClock aria-hidden="true" />
+                          <span>ถัดไป: {nextBooking.topic}</span>
+                        </p>
+                      )}
                     </div>
-                  </div>
-                )}
-              </article>
-            )
-          })}
+                  )}
+
+                  {isBusy && booking && (
+                    <div className="display-room-details">
+                      {booking.topic && (
+                        <p><FileText aria-hidden="true" /><span>{booking.topic}</span></p>
+                      )}
+                      {booking.booked_by && (
+                        <p><UserRound aria-hidden="true" /><span>{booking.booked_by}</span></p>
+                      )}
+                      {(booking.time_start || booking.time_end) && (
+                        <p className="display-room-time">
+                          <Clock3 aria-hidden="true" />
+                          <span>
+                            {booking.time_start || ''}{booking.time_start && booking.time_end ? ' – ' : ''}{booking.time_end || ''}
+                          </span>
+                          {booking.remainingLabel && (
+                            <em className="display-room-remaining">{booking.remainingLabel}</em>
+                          )}
+                        </p>
+                      )}
+                      <div className="display-room-progress" aria-hidden="true">
+                        <div
+                          className="display-room-progress-fill"
+                          style={{ width: `${booking.progressPercent}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </article>
+              )
+            })}
+          </div>
         </section>
       )}
 
       {hasTicker && (
         <footer className="display-ticker">
-          <div className="display-ticker-track">
-            <div className="display-ticker-group">
-              <span>{settings.ticker_text}</span>
-              <span className="display-ticker-dot" aria-hidden="true">•</span>
-              <span>{settings.ticker_text}</span>
-              <span className="display-ticker-dot" aria-hidden="true">•</span>
-            </div>
-            <div className="display-ticker-group" aria-hidden="true">
-              <span>{settings.ticker_text}</span>
-              <span className="display-ticker-dot">•</span>
-              <span>{settings.ticker_text}</span>
-              <span className="display-ticker-dot">•</span>
+          <div className="display-ticker-badge">
+            <Megaphone aria-hidden="true" />
+            <span>ประกาศ</span>
+          </div>
+          <div className="display-ticker-viewport">
+            <div className="display-ticker-track">
+              <div className="display-ticker-group">
+                <span>{settings.ticker_text}</span>
+                <span className="display-ticker-dot" aria-hidden="true">•</span>
+                <span>{settings.ticker_text}</span>
+                <span className="display-ticker-dot" aria-hidden="true">•</span>
+              </div>
+              <div className="display-ticker-group" aria-hidden="true">
+                <span>{settings.ticker_text}</span>
+                <span className="display-ticker-dot">•</span>
+                <span>{settings.ticker_text}</span>
+                <span className="display-ticker-dot">•</span>
+              </div>
             </div>
           </div>
         </footer>

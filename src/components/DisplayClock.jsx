@@ -18,10 +18,17 @@ export default function DisplayClock() {
     return () => clearInterval(timer)
   }, [])
 
+  const hours = format(now, 'HH')
+  const minutes = format(now, 'mm')
+
   return (
     <div className="display-clock">
       <p className="display-clock-date">{format(now, 'EEEE d MMMM yyyy', { locale: thLocale })}</p>
-      <p className="display-clock-time">{format(now, 'HH:mm')}</p>
+      <p className="display-clock-time" aria-label={`${hours}:${minutes}`}>
+        <span>{hours}</span>
+        <span className="display-clock-colon" aria-hidden="true">:</span>
+        <span>{minutes}</span>
+      </p>
     </div>
   )
 }
