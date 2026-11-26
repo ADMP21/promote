@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { format } from 'date-fns'
-import { th as thLocale } from 'date-fns/locale'
-import { Clock3, FileText, Maximize2, UserRound } from 'lucide-react'
+import { CalendarClock, Clock3, FileText, Maximize2, UserRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { supabaseBooking } from '../lib/supabaseBooking'
-import { preloadImage } from '../lib/preloadImage'
+import { preloadImage, pruneImageCache } from '../lib/preloadImage'
+import DisplayClock from '../components/DisplayClock'
 import { th } from '../i18n/th'
 
 const TRANSITION_MS = 1000
@@ -16,6 +15,23 @@ const ROOM_NAME_MAP = {
 const getRoomDisplayName = (name) => {
   const trimmed = (name || '').trim()
   return ROOM_NAME_MAP[trimmed] || name
+}
+
+const formatBangkokTime = (isoString) => {
+  if (!isoString) return ''
+  return new Date(isoString).toLocaleTimeString('th-TH', {
+    timeZone: 'Asia/Bangkok',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+const formatRemainingTime = (minutes) => {
+  if (minutes < 60) return `เหลือ ${minutes} นาที`
+  const hours = Math.floor(minutes / 60)
+  const mins = minutes % 60
+  return mins > 0 ? `เหลือ ${hours} ชม. ${mins} นาที` : `เหลือ ${hours} ชม.`
 }
 
 const DEFAULT_SETTINGS = {
@@ -35,7 +51,6 @@ export default function Display() {
   const [currentIndex, setCurrentIndex] = useState(0)
   const [prevIndex, setPrevIndex] = useState(null)
   const [animating, setAnimating] = useState(false)
-  const [clock, setClock] = useState(new Date())
   const [bookings, setBookings] = useState([])
   const [rooms, setRooms] = useState([])
   const [roomStatusMap, setRoomStatusMap] = useState({})
@@ -48,72 +63,110 @@ export default function Display() {
   const imagesRef = useRef([])
 
   const fetchRoomsFromBookingSystem = useCallback(async () => {
-    const { data } = await supabaseBooking
-      .from('rooms')
-      .select('id, name, floor, location, color')
-      .order('name')
-    if (data) setRooms(data)
+    try {
+      const { data, error } = await supabaseBooking
+        .from('rooms')
+        .select('id, name, floor, location, color')
+        .order('name')
+      if (error) {
+        console.error('Failed to fetch rooms:', error.message)
+        return
+      }
+      if (data) setRooms(data)
+    } catch (err) {
+      console.error('Failed to fetch rooms:', err)
+    }
   }, [])
 
   const fetchBookingsFromBookingSystem = useCallback(async () => {
-    const now = new Date()
-    const bangkokDate = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Bangkok',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(now)
+    try {
+      const now = new Date()
+      const bangkokDate = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Bangkok',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(now)
 
-    const todayStartUTC = new Date(`${bangkokDate}T00:00:00+07:00`).toISOString()
-    const todayEndUTC = new Date(`${bangkokDate}T23:59:59+07:00`).toISOString()
+      const todayStartUTC = new Date(`${bangkokDate}T00:00:00+07:00`).toISOString()
+      const todayEndUTC = new Date(`${bangkokDate}T23:59:59+07:00`).toISOString()
 
-    const { data } = await supabaseBooking
-      .from('bookings')
-      .select('id, title, organizer, start_time, end_time, room_id')
-      .gte('end_time', todayStartUTC)
-      .lte('start_time', todayEndUTC)
-      .order('start_time', { ascending: true })
+      const { data, error } = await supabaseBooking
+        .from('bookings')
+        .select('id, title, organizer, start_time, end_time, room_id')
+        .gte('end_time', todayStartUTC)
+        .lte('start_time', todayEndUTC)
+        .order('start_time', { ascending: true })
 
-    if (data) setBookings(data)
+      if (error) {
+        console.error('Failed to fetch bookings:', error.message)
+        return
+      }
+      if (data) setBookings(data)
+    } catch (err) {
+      console.error('Failed to fetch bookings:', err)
+    }
   }, [])
 
   const fetchImages = useCallback(async () => {
-    const imagesRes = await supabase
-      .from('images')
-      .select('*')
-      .eq('active', true)
-      .order('display_order', { ascending: true })
-    if (imagesRes.data) {
-      const unchanged = imagesRef.current.length === imagesRes.data.length
-        && imagesRef.current.every((image, index) =>
-          image.id === imagesRes.data[index].id
-          && image.image_url === imagesRes.data[index].image_url)
-      if (unchanged) return
+    try {
+      const { data, error } = await supabase
+        .from('images')
+        .select('*')
+        .eq('active', true)
+        .order('display_order', { ascending: true })
 
-      imagesRef.current = imagesRes.data
-      playlistVersionRef.current += 1
-      transitionPendingRef.current = false
-      clearTimeout(animationRef.current)
-      setImages(imagesRes.data)
-      setCurrentIndex(0)
-      setPrevIndex(null)
-      setAnimating(false)
+      if (error) {
+        console.error('Failed to fetch images:', error.message)
+        return
+      }
+      if (data) {
+        const unchanged =
+          imagesRef.current.length === data.length &&
+          imagesRef.current.every(
+            (image, index) =>
+              image.id === data[index].id && image.image_url === data[index].image_url
+          )
+        if (unchanged) return
+
+        imagesRef.current = data
+        pruneImageCache(data.map((img) => img.image_url))
+        playlistVersionRef.current += 1
+        transitionPendingRef.current = false
+        clearTimeout(animationRef.current)
+        setImages(data)
+        setCurrentIndex(0)
+        setPrevIndex(null)
+        setAnimating(false)
+      }
+    } catch (err) {
+      console.error('Failed to fetch images:', err)
     }
   }, [])
 
   const fetchSettings = useCallback(async () => {
-    const settingsRes = await supabase.from('display_settings').select('*').single()
-    if (settingsRes.data) {
-      setSettings({
-        slide_interval: settingsRes.data.slide_interval,
-        transition_effect: settingsRes.data.transition_effect,
-        auto_refresh: settingsRes.data.auto_refresh,
-        fullscreen_mode: settingsRes.data.fullscreen_mode,
-        show_header_overlay: settingsRes.data.show_header_overlay,
-        show_footer_ticker: settingsRes.data.show_footer_ticker,
-        overlay_opacity: settingsRes.data.overlay_opacity ?? DEFAULT_SETTINGS.overlay_opacity,
-        ticker_text: settingsRes.data.ticker_text,
-      })
+    try {
+      const { data, error } = await supabase.from('display_settings').select('*').single()
+      if (error) {
+        if (error.code !== 'PGRST116') {
+          console.error('Failed to fetch display settings:', error.message)
+        }
+        return
+      }
+      if (data) {
+        setSettings({
+          slide_interval: data.slide_interval,
+          transition_effect: data.transition_effect,
+          auto_refresh: data.auto_refresh,
+          fullscreen_mode: data.fullscreen_mode,
+          show_header_overlay: data.show_header_overlay,
+          show_footer_ticker: data.show_footer_ticker,
+          overlay_opacity: data.overlay_opacity ?? DEFAULT_SETTINGS.overlay_opacity,
+          ticker_text: data.ticker_text,
+        })
+      }
+    } catch (err) {
+      console.error('Failed to fetch display settings:', err)
     }
   }, [])
 
@@ -122,6 +175,17 @@ export default function Display() {
     fetchSettings()
     fetchBookingsFromBookingSystem()
     fetchRoomsFromBookingSystem()
+  }, [fetchImages, fetchSettings, fetchBookingsFromBookingSystem, fetchRoomsFromBookingSystem])
+
+  useEffect(() => {
+    const handleOnline = () => {
+      fetchImages()
+      fetchSettings()
+      fetchBookingsFromBookingSystem()
+      fetchRoomsFromBookingSystem()
+    }
+    window.addEventListener('online', handleOnline)
+    return () => window.removeEventListener('online', handleOnline)
   }, [fetchImages, fetchSettings, fetchBookingsFromBookingSystem, fetchRoomsFromBookingSystem])
 
   useEffect(() => {
@@ -171,37 +235,48 @@ export default function Display() {
     if (!rooms.length) return
 
     const computeStatus = () => {
-      const nowBangkok = new Date(
-        new Date().toLocaleString('en-US', { timeZone: 'Asia/Bangkok' })
-      )
-
+      const nowMs = Date.now()
       const map = {}
+
       rooms.forEach((room) => {
-        const activeBooking = bookings.find((b) => {
-          if (b.room_id !== room.id) return false
-          const startBKK = new Date(new Date(b.start_time).toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }))
-          const endBKK = new Date(new Date(b.end_time).toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }))
-          return nowBangkok >= startBKK && nowBangkok <= endBKK
+        const roomBookings = bookings.filter((b) => b.room_id === room.id)
+
+        const activeBooking = roomBookings.find((b) => {
+          const startMs = new Date(b.start_time).getTime()
+          const endMs = new Date(b.end_time).getTime()
+          return Number.isFinite(startMs) && Number.isFinite(endMs) && nowMs >= startMs && nowMs <= endMs
         })
 
+        const nextBooking = roomBookings.find((b) => {
+          const startMs = new Date(b.start_time).getTime()
+          return Number.isFinite(startMs) && startMs > nowMs
+        })
+
+        let bookingDetails = null
+        if (activeBooking) {
+          const startMs = new Date(activeBooking.start_time).getTime()
+          const endMs = new Date(activeBooking.end_time).getTime()
+          const durationMs = Math.max(1, endMs - startMs)
+          const progressPercent = Math.min(100, Math.max(0, Math.round(((nowMs - startMs) / durationMs) * 100)))
+          const remainingMinutes = Math.max(1, Math.ceil((endMs - nowMs) / 60_000))
+
+          bookingDetails = {
+            topic: activeBooking.title,
+            booked_by: activeBooking.organizer,
+            time_start: formatBangkokTime(activeBooking.start_time),
+            time_end: formatBangkokTime(activeBooking.end_time),
+            progressPercent,
+            remainingLabel: formatRemainingTime(remainingMinutes),
+          }
+        }
+
         map[room.id] = {
-          isBusy: !!activeBooking,
-          booking: activeBooking
+          isBusy: Boolean(activeBooking),
+          booking: bookingDetails,
+          nextBooking: nextBooking
             ? {
-                topic: activeBooking.title,
-                booked_by: activeBooking.organizer,
-                time_start: new Date(activeBooking.start_time).toLocaleTimeString('th-TH', {
-                  timeZone: 'Asia/Bangkok',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: false,
-                }),
-                time_end: new Date(activeBooking.end_time).toLocaleTimeString('th-TH', {
-                  timeZone: 'Asia/Bangkok',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: false,
-                }),
+                topic: nextBooking.title,
+                time_start: formatBangkokTime(nextBooking.start_time),
               }
             : null,
         }
@@ -211,14 +286,9 @@ export default function Display() {
     }
 
     computeStatus()
-    const interval = setInterval(computeStatus, 60_000)
+    const interval = setInterval(computeStatus, 30_000)
     return () => clearInterval(interval)
   }, [rooms, bookings])
-
-  useEffect(() => {
-    const timer = setInterval(() => setClock(new Date()), 1000)
-    return () => clearInterval(timer)
-  }, [])
 
   useEffect(() => {
     const syncFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement))
@@ -260,18 +330,28 @@ export default function Display() {
   const goToNext = useCallback(async () => {
     if (images.length <= 1 || transitionPendingRef.current) return
     transitionPendingRef.current = true
-    const nextIndex = (currentIndex + 1) % images.length
     const playlistVersion = playlistVersionRef.current
-    const ready = await preloadImage(images[nextIndex].image_url)
-    if (playlistVersion !== playlistVersionRef.current) return
-    if (!ready) {
+
+    // Try upcoming slides in order so a single broken image never stalls the slideshow
+    let targetIndex = null
+    for (let offset = 1; offset < images.length; offset++) {
+      const candidateIndex = (currentIndex + offset) % images.length
+      const ready = await preloadImage(images[candidateIndex].image_url)
+      if (playlistVersion !== playlistVersionRef.current) return
+      if (ready) {
+        targetIndex = candidateIndex
+        break
+      }
+    }
+
+    if (targetIndex === null) {
       transitionPendingRef.current = false
       return
     }
 
     setAnimating(true)
     setPrevIndex(currentIndex)
-    setCurrentIndex(nextIndex)
+    setCurrentIndex(targetIndex)
     clearTimeout(animationRef.current)
     animationRef.current = setTimeout(() => {
       setAnimating(false)
@@ -297,7 +377,13 @@ export default function Display() {
         key={image.id}
         className={`display-slide display-slide--${transition} ${stateClass}`}
       >
-        <img src={image.image_url} alt={image.title} className="display-slide-img" draggable={false} />
+        <img
+          src={image.image_url}
+          alt={image.title}
+          className="display-slide-img display-slide-img--kenburns"
+          style={{ '--slide-duration': `${Math.max(4, settings.slide_interval)}s` }}
+          draggable={false}
+        />
       </div>
     )
   }
@@ -319,12 +405,7 @@ export default function Display() {
           <img src="/cm-logo.png" alt="CM Logo" className="display-logo-img" draggable={false} />
         </div>
 
-        {settings.show_header_overlay && (
-          <div className="display-clock">
-            <p className="display-clock-date">{format(clock, 'EEEE d MMMM yyyy', { locale: thLocale })}</p>
-            <p className="display-clock-time">{format(clock, 'HH:mm')}</p>
-          </div>
-        )}
+        {settings.show_header_overlay && <DisplayClock />}
       </header>
 
       {((settings.fullscreen_mode && !isFullscreen) || fullscreenError) && (
@@ -347,6 +428,15 @@ export default function Display() {
           <div className="display-media-frame">
             {animating && renderSlide(previousImage, 'static')}
             {renderSlide(currentImage, animating ? 'enter' : 'static')}
+            {images.length > 1 && (
+              <div className="display-slide-progress" aria-hidden="true">
+                <div
+                  key={`${currentImage?.id}-${currentIndex}-${settings.slide_interval}`}
+                  className="display-slide-progress-bar"
+                  style={{ '--slide-duration': `${Math.max(2, settings.slide_interval)}s` }}
+                />
+              </div>
+            )}
           </div>
         )}
       </main>
@@ -354,8 +444,8 @@ export default function Display() {
       {hasRooms && (
         <section className="display-rooms" aria-label="สถานะห้องประชุม">
           {rooms.map((room) => {
-            const status = roomStatusMap[room.id] ?? { isBusy: false, booking: null }
-            const { isBusy, booking } = status
+            const status = roomStatusMap[room.id] ?? { isBusy: false, booking: null, nextBooking: null }
+            const { isBusy, booking, nextBooking } = status
 
             return (
               <article
@@ -372,7 +462,19 @@ export default function Display() {
                   </div>
                 </div>
 
-                {!isBusy && <p className="display-room-ready">พร้อมใช้งาน</p>}
+                {!isBusy && (
+                  <div className="display-room-free-info">
+                    <p className="display-room-ready">
+                      {nextBooking ? `ว่างจนถึง ${nextBooking.time_start}` : 'พร้อมใช้งาน'}
+                    </p>
+                    {nextBooking?.topic && (
+                      <p className="display-room-next">
+                        <CalendarClock aria-hidden="true" />
+                        <span>ถัดไป: {nextBooking.topic}</span>
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {isBusy && booking && (
                   <div className="display-room-details">
@@ -385,9 +487,20 @@ export default function Display() {
                     {(booking.time_start || booking.time_end) && (
                       <p className="display-room-time">
                         <Clock3 aria-hidden="true" />
-                        <span>{booking.time_start || ''}{booking.time_start && booking.time_end ? ' – ' : ''}{booking.time_end || ''}</span>
+                        <span>
+                          {booking.time_start || ''}{booking.time_start && booking.time_end ? ' – ' : ''}{booking.time_end || ''}
+                        </span>
+                        {booking.remainingLabel && (
+                          <em className="display-room-remaining">{booking.remainingLabel}</em>
+                        )}
                       </p>
                     )}
+                    <div className="display-room-progress" aria-hidden="true">
+                      <div
+                        className="display-room-progress-fill"
+                        style={{ width: `${booking.progressPercent}%` }}
+                      />
+                    </div>
                   </div>
                 )}
               </article>
@@ -399,9 +512,18 @@ export default function Display() {
       {hasTicker && (
         <footer className="display-ticker">
           <div className="display-ticker-track">
-            <span>{settings.ticker_text}</span>
-            <span className="display-ticker-dot" aria-hidden="true">•</span>
-            <span aria-hidden="true">{settings.ticker_text}</span>
+            <div className="display-ticker-group">
+              <span>{settings.ticker_text}</span>
+              <span className="display-ticker-dot" aria-hidden="true">•</span>
+              <span>{settings.ticker_text}</span>
+              <span className="display-ticker-dot" aria-hidden="true">•</span>
+            </div>
+            <div className="display-ticker-group" aria-hidden="true">
+              <span>{settings.ticker_text}</span>
+              <span className="display-ticker-dot">•</span>
+              <span>{settings.ticker_text}</span>
+              <span className="display-ticker-dot">•</span>
+            </div>
           </div>
         </footer>
       )}

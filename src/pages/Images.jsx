@@ -13,7 +13,7 @@ import {
   rectSortingStrategy,
   arrayMove,
 } from '@dnd-kit/sortable'
-import { Search, Loader2, AlertCircle, X } from 'lucide-react'
+import { Search, Loader2, AlertCircle, CheckCircle2, Trash2, X } from 'lucide-react'
 import { supabase, STORAGE_BUCKET } from '../lib/supabase'
 import GlassCard from '../components/GlassCard'
 import UploadZone from '../components/UploadZone'
@@ -26,13 +26,36 @@ export default function Images() {
   const [images, setImages] = useState([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState(null)
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
+  const [toast, setToast] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
+
+  const showToast = useCallback((message) => {
+    setToast(message)
+  }, [])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(''), 3500)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  useEffect(() => {
+    if (!deleteTarget) return
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !deleting) setDeleteTarget(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [deleteTarget, deleting])
 
   const fetchImages = useCallback(async () => {
     try {
@@ -57,6 +80,7 @@ export default function Images() {
   const handleUpload = async (files) => {
     setUploading(true)
     setError('')
+    setUploadProgress({ current: 0, total: files.length })
     try {
       const remainingSlots = IMAGE_UPLOAD_LIMITS.maxImages - images.length
       if (remainingSlots <= 0) {
@@ -69,6 +93,7 @@ export default function Images() {
       const maxOrder = images.reduce((max, img) => Math.max(max, img.display_order), 0)
 
       for (let i = 0; i < files.length; i++) {
+        setUploadProgress({ current: i + 1, total: files.length })
         const file = files[i]
         const optimizedFile = await optimizeImage(file)
         const filename = `${Date.now()}-${Math.random().toString(36).slice(2)}.webp`
@@ -97,10 +122,12 @@ export default function Images() {
       }
 
       await fetchImages()
+      showToast(`อัปโหลดสำเร็จ ${files.length} รูป`)
     } catch (err) {
       setError(err.message || th.images.uploadFailed)
     } finally {
       setUploading(false)
+      setUploadProgress(null)
     }
   }
 
@@ -117,21 +144,27 @@ export default function Images() {
     setImages((prev) =>
       prev.map((img) => (img.id === image.id ? { ...img, active: !img.active } : img))
     )
+    showToast(!image.active ? 'เปิดการแสดงผลรูปภาพแล้ว' : 'ปิดการแสดงผลรูปภาพแล้ว')
   }
 
-  const handleDelete = async (image) => {
-    if (!confirm(th.images.deleteConfirm(image.title))) return
-
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    setError('')
     try {
       const { error: removeError } = await supabase.storage
         .from(STORAGE_BUCKET)
-        .remove([image.filename])
+        .remove([deleteTarget.filename])
       if (removeError) throw removeError
-      const { error: deleteError } = await supabase.from('images').delete().eq('id', image.id)
+      const { error: deleteError } = await supabase.from('images').delete().eq('id', deleteTarget.id)
       if (deleteError) throw deleteError
-      setImages((prev) => prev.filter((img) => img.id !== image.id))
+      setImages((prev) => prev.filter((img) => img.id !== deleteTarget.id))
+      showToast(`ลบรูป "${deleteTarget.title}" เรียบร้อยแล้ว`)
+      setDeleteTarget(null)
     } catch (err) {
       setError(err.message)
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -139,16 +172,27 @@ export default function Images() {
     const { active, over } = event
     if (!over || active.id === over.id) return
 
+    const previousImages = images
     const oldIndex = images.findIndex((img) => img.id === active.id)
     const newIndex = images.findIndex((img) => img.id === over.id)
     const reordered = arrayMove(images, oldIndex, newIndex)
     setImages(reordered)
 
-    for (let i = 0; i < reordered.length; i++) {
-      await supabase
-        .from('images')
-        .update({ display_order: i + 1 })
-        .eq('id', reordered[i].id)
+    try {
+      const results = await Promise.all(
+        reordered.map((img, i) =>
+          supabase
+            .from('images')
+            .update({ display_order: i + 1 })
+            .eq('id', img.id)
+        )
+      )
+      const failed = results.find((res) => res.error)
+      if (failed?.error) throw failed.error
+      showToast('บันทึกลำดับการแสดงผลเรียบร้อยแล้ว')
+    } catch (err) {
+      setImages(previousImages)
+      setError(err.message || 'บันทึกลำดับไม่สำเร็จ')
     }
   }
 
@@ -161,6 +205,24 @@ export default function Images() {
   return (
     <div className="space-y-8">
       <PageHeader title={th.images.title} subtitle={th.images.subtitle} />
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed right-6 bottom-6 z-50 flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-white/95 px-4 py-3 text-sm font-medium text-emerald-700 shadow-lg backdrop-blur-md"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+          <span>{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast('')}
+            className="ml-1 text-emerald-400 hover:text-emerald-600"
+            aria-label="ปิดการแจ้งเตือน"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="flex items-center gap-2 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-600">
@@ -178,6 +240,22 @@ export default function Images() {
           uploading={uploading}
           remainingSlots={Math.max(0, IMAGE_UPLOAD_LIMITS.maxImages - images.length)}
         />
+        {uploadProgress && (
+          <div className="mt-4 space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium text-slate-600">
+              <span>กำลังปรับขนาดและอัปโหลดรูปภาพ...</span>
+              <span>
+                {uploadProgress.current} / {uploadProgress.total}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-primary to-secondary transition-all duration-300"
+                style={{ width: `${Math.round((uploadProgress.current / uploadProgress.total) * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
       </GlassCard>
 
       <GlassCard
@@ -219,7 +297,7 @@ export default function Images() {
                     key={image.id}
                     image={image}
                     onToggle={handleToggle}
-                    onDelete={handleDelete}
+                    onDelete={setDeleteTarget}
                   />
                 ))}
               </div>
@@ -227,6 +305,57 @@ export default function Images() {
           </DndContext>
         )}
       </GlassCard>
+
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-modal-title"
+          onClick={() => !deleting && setDeleteTarget(null)}
+        >
+          <div
+            className="glass-card w-full max-w-md rounded-2xl p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-500">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 id="delete-modal-title" className="text-base font-bold text-slate-800">
+                  ยืนยันการลบรูปภาพ
+                </h3>
+                <p className="text-xs text-slate-500">การลบนี้ไม่สามารถย้อนกลับได้</p>
+              </div>
+            </div>
+
+            <p className="mb-6 text-sm text-slate-600">
+              {th.images.deleteConfirm(deleteTarget.title)}
+            </p>
+
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="btn-secondary"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+                ลบรูปภาพ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Images, CheckCircle, Calendar, Upload, Settings, Tv, ArrowRight } from 'lucide-react'
+import { Images, CheckCircle, Calendar, Upload, Settings, Tv, ArrowRight, Wifi, WifiOff } from 'lucide-react'
 import { format } from 'date-fns'
 import { th as thLocale } from 'date-fns/locale'
 import { supabase } from '../lib/supabase'
+import { supabaseBooking } from '../lib/supabaseBooking'
 import StatCard from '../components/StatCard'
 import GlassCard from '../components/GlassCard'
 import PageHeader from '../components/PageHeader'
@@ -11,10 +12,12 @@ import { th } from '../i18n/th'
 
 export default function Dashboard() {
   const [stats, setStats] = useState({ total: 0, active: 0, lastUpload: null })
+  const [bookingStatus, setBookingStatus] = useState({ state: 'loading', roomCount: 0 })
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     fetchStats()
+    fetchBookingConnection()
   }, [])
 
   async function fetchStats() {
@@ -35,6 +38,20 @@ export default function Dashboard() {
       console.error('Failed to fetch stats:', err)
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function fetchBookingConnection() {
+    try {
+      const { count, error } = await supabaseBooking
+        .from('rooms')
+        .select('id', { count: 'exact', head: true })
+
+      if (error) throw error
+      setBookingStatus({ state: 'connected', roomCount: count ?? 0 })
+    } catch (err) {
+      console.error('Failed to check booking connection:', err)
+      setBookingStatus({ state: 'error', roomCount: 0 })
     }
   }
 
@@ -96,7 +113,26 @@ export default function Dashboard() {
         </GlassCard>
 
         <GlassCard title={th.dashboard.tvDisplay} subtitle={th.dashboard.tvDisplayDesc}>
-          <p className="mb-5 text-sm leading-relaxed text-slate-600">{th.dashboard.tvDisplayHint}</p>
+          <p className="mb-4 text-sm leading-relaxed text-slate-600">{th.dashboard.tvDisplayHint}</p>
+
+          <div className="mb-5 flex items-center gap-2.5 rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2.5 text-xs font-medium">
+            {bookingStatus.state === 'connected' ? (
+              <>
+                <Wifi className="h-4 w-4 shrink-0 text-emerald-500" />
+                <span className="text-slate-700">
+                  เชื่อมต่อระบบจองห้องปกติ ({bookingStatus.roomCount} ห้อง)
+                </span>
+              </>
+            ) : bookingStatus.state === 'error' ? (
+              <>
+                <WifiOff className="h-4 w-4 shrink-0 text-red-500" />
+                <span className="text-red-600">ไม่สามารถเชื่อมต่อระบบจองห้องประชุมได้</span>
+              </>
+            ) : (
+              <span className="text-slate-400">กำลังตรวจสอบการเชื่อมต่อระบบจองห้อง...</span>
+            )}
+          </div>
+
           <a href="/display" target="_blank" rel="noopener noreferrer" className="btn-primary">
             <Tv className="h-4 w-4" />
             {th.dashboard.openDisplay}
