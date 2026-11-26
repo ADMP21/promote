@@ -4,18 +4,43 @@ import { ALLOWED_IMAGE_TYPES } from '../lib/supabase'
 import { IMAGE_UPLOAD_LIMITS } from '../lib/optimizeImage'
 import { th } from '../i18n/th'
 
-export default function UploadZone({ onUpload, uploading, remainingSlots }) {
+export default function UploadZone({ onUpload, onReject, uploading, remainingSlots }) {
   const [dragOver, setDragOver] = useState(false)
 
   const handleFiles = useCallback(
     (files) => {
-      const valid = Array.from(files).filter(
-        (file) => ALLOWED_IMAGE_TYPES.includes(file.type)
-          && file.size <= IMAGE_UPLOAD_LIMITS.maxSourceBytes
-      )
+      const list = Array.from(files || [])
+      if (list.length === 0) return
+
+      const valid = []
+      const rejectedNames = []
+      let hasInvalidType = false
+      let hasOversized = false
+
+      list.forEach((file) => {
+        if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+          hasInvalidType = true
+          rejectedNames.push(file.name)
+          return
+        }
+        if (file.size > IMAGE_UPLOAD_LIMITS.maxSourceBytes) {
+          hasOversized = true
+          rejectedNames.push(file.name)
+          return
+        }
+        valid.push(file)
+      })
+
+      if (rejectedNames.length > 0 && onReject) {
+        const reasons = []
+        if (hasInvalidType) reasons.push('รองรับเฉพาะ JPG, PNG, WEBP')
+        if (hasOversized) reasons.push('ขนาดไฟล์ต้องไม่เกิน 20 MB')
+        onReject(`ข้ามไฟล์ ${rejectedNames.join(', ')} (${reasons.join(' และ ')})`)
+      }
+
       if (valid.length > 0) onUpload(valid)
     },
-    [onUpload]
+    [onUpload, onReject]
   )
 
   const onDrop = (e) => {
@@ -40,7 +65,10 @@ export default function UploadZone({ onUpload, uploading, remainingSlots }) {
         type="file"
         accept=".jpg,.jpeg,.png,.webp"
         multiple
-        onChange={(e) => handleFiles(e.target.files)}
+        onChange={(e) => {
+          handleFiles(e.target.files)
+          e.target.value = ''
+        }}
         className="absolute inset-0 cursor-pointer opacity-0"
         disabled={uploading || remainingSlots <= 0}
       />

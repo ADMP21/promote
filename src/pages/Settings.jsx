@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { Save, Loader2, AlertCircle, CheckCircle } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Save, Loader2, AlertCircle, CheckCircle, RotateCcw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { isImageScheduledNow } from '../lib/imageSchedule'
 import GlassCard from '../components/GlassCard'
 import PageHeader from '../components/PageHeader'
 import Toggle from '../components/Toggle'
@@ -20,6 +21,12 @@ const OVERLAY_LEVELS = [
   { value: 0.85, label: 'อ่านชัด' },
 ]
 
+const TICKER_PRESETS = [
+  'บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด — ยินดีต้อนรับแขกผู้มาเยือนทุกท่าน',
+  'กรุณาตรวจสอบตารางการใช้ห้องประชุมก่อนเข้าใช้งาน และปิดไฟ-เครื่องปรับอากาศทุกครั้งหลังเลิกประชุม',
+  'ขอความร่วมมือสวมบัตรพนักงานและรักษาความสะอาดในพื้นที่ส่วนกลาง',
+]
+
 const DEFAULT_SETTINGS = {
   slide_interval: 10,
   transition_effect: 'fade',
@@ -33,6 +40,7 @@ const DEFAULT_SETTINGS = {
 
 export default function Settings() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
+  const [initialSettings, setInitialSettings] = useState(DEFAULT_SETTINGS)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState({ type: '', text: '' })
@@ -41,9 +49,15 @@ export default function Settings() {
 
   useEffect(() => {
     fetchSettings()
-    supabase.from('images').select('id, image_url, title').eq('active', true)
+    supabase
+      .from('images')
+      .select('*')
+      .eq('active', true)
       .order('display_order', { ascending: true })
-      .then(({ data }) => setPreviewImages(data || []))
+      .then(({ data }) => {
+        const scheduled = (data || []).filter((img) => isImageScheduledNow(img))
+        setPreviewImages(scheduled)
+      })
   }, [])
 
   async function fetchSettings() {
@@ -52,7 +66,7 @@ export default function Settings() {
       if (error && error.code !== 'PGRST116') throw error
       if (data) {
         setOverlaySupported(Object.hasOwn(data, 'overlay_opacity'))
-        setSettings({
+        const loaded = {
           slide_interval: data.slide_interval,
           transition_effect: data.transition_effect,
           auto_refresh: data.auto_refresh,
@@ -61,7 +75,9 @@ export default function Settings() {
           show_footer_ticker: data.show_footer_ticker,
           overlay_opacity: data.overlay_opacity ?? DEFAULT_SETTINGS.overlay_opacity,
           ticker_text: data.ticker_text,
-        })
+        }
+        setSettings(loaded)
+        setInitialSettings(loaded)
       }
     } catch (err) {
       setMessage({ type: 'error', text: err.message })
@@ -69,6 +85,19 @@ export default function Settings() {
       setLoading(false)
     }
   }
+
+  const hasUnsavedChanges = useMemo(
+    () =>
+      settings.slide_interval !== initialSettings.slide_interval ||
+      settings.transition_effect !== initialSettings.transition_effect ||
+      settings.auto_refresh !== initialSettings.auto_refresh ||
+      settings.fullscreen_mode !== initialSettings.fullscreen_mode ||
+      settings.show_header_overlay !== initialSettings.show_header_overlay ||
+      settings.show_footer_ticker !== initialSettings.show_footer_ticker ||
+      settings.overlay_opacity !== initialSettings.overlay_opacity ||
+      settings.ticker_text !== initialSettings.ticker_text,
+    [settings, initialSettings]
+  )
 
   const handleSave = async (e) => {
     e.preventDefault()
@@ -88,11 +117,13 @@ export default function Settings() {
         ...(overlaySupported ? { overlay_opacity: settings.overlay_opacity } : {}),
       }
 
-      const saveValues = (values) => existing
-        ? supabase.from('display_settings')
-          .update({ ...values, updated_at: new Date().toISOString() })
-          .eq('id', existing.id)
-        : supabase.from('display_settings').insert(values)
+      const saveValues = (values) =>
+        existing
+          ? supabase
+              .from('display_settings')
+              .update({ ...values, updated_at: new Date().toISOString() })
+              .eq('id', existing.id)
+          : supabase.from('display_settings').insert(values)
 
       let { error } = await saveValues(payload)
       let opacitySaved = overlaySupported
@@ -107,9 +138,12 @@ export default function Settings() {
       }
       if (error) throw error
 
-      setMessage(opacitySaved
-        ? { type: 'success', text: th.settings.saved }
-        : { type: 'warning', text: 'บันทึกค่าอื่นแล้ว แต่ยังบันทึกความทึบไม่ได้: กรุณารัน SQL migration บน Supabase' })
+      setInitialSettings(settings)
+      setMessage(
+        opacitySaved
+          ? { type: 'success', text: th.settings.saved }
+          : { type: 'warning', text: 'บันทึกค่าอื่นแล้ว แต่ยังบันทึกความทึบไม่ได้: กรุณารัน SQL migration บน Supabase' }
+      )
     } catch (err) {
       setMessage({ type: 'error', text: err.message })
     } finally {
@@ -151,130 +185,164 @@ export default function Settings() {
         </div>
       )}
 
+      {hasUnsavedChanges && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/90 px-4 py-3 text-sm text-amber-800">
+          <span className="flex items-center gap-2 font-medium">
+            <AlertCircle className="h-4 w-4 shrink-0 text-amber-500" />
+            มีการแก้ไขที่ยังไม่ได้กดบันทึก
+          </span>
+          <button
+            type="button"
+            onClick={() => setSettings(initialSettings)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 shadow-sm ring-1 ring-amber-200 transition-colors hover:bg-amber-100"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            คืนค่าเดิม
+          </button>
+        </div>
+      )}
+
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
-      <form onSubmit={handleSave} className="space-y-6">
-        <GlassCard title={th.settings.slideshow} subtitle={th.settings.slideshowDesc}>
-          <div className="grid gap-8 sm:grid-cols-2">
-            <div>
-              <div className="mb-3 flex items-baseline justify-between">
-                <label className="text-sm font-semibold text-slate-700">{th.settings.interval}</label>
-                <span className="rounded-full bg-primary/10 px-3 py-0.5 text-sm font-bold text-primary">
-                  {settings.slide_interval} {th.settings.seconds}
-                </span>
+        <form onSubmit={handleSave} className="space-y-6">
+          <GlassCard title={th.settings.slideshow} subtitle={th.settings.slideshowDesc}>
+            <div className="grid gap-8 sm:grid-cols-2">
+              <div>
+                <div className="mb-3 flex items-baseline justify-between">
+                  <label className="text-sm font-semibold text-slate-700">{th.settings.interval}</label>
+                  <span className="rounded-full bg-primary/10 px-3 py-0.5 text-sm font-bold text-primary">
+                    {settings.slide_interval} {th.settings.seconds}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={3}
+                  max={60}
+                  value={settings.slide_interval}
+                  onChange={(e) => update('slide_interval', Number(e.target.value))}
+                  className="w-full"
+                />
+                <div className="mt-2 flex justify-between text-xs text-slate-400">
+                  <span>3 {th.settings.seconds}</span>
+                  <span>60 {th.settings.seconds}</span>
+                </div>
               </div>
-              <input
-                type="range"
-                min={3}
-                max={60}
-                value={settings.slide_interval}
-                onChange={(e) => update('slide_interval', Number(e.target.value))}
-                className="w-full"
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-slate-700">
+                  {th.settings.transition}
+                </label>
+                <select
+                  value={settings.transition_effect}
+                  onChange={(e) => update('transition_effect', e.target.value)}
+                  className="input-field"
+                >
+                  {TRANSITIONS.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </GlassCard>
+
+          <GlassCard title={th.settings.displayOptions} subtitle={th.settings.displayOptionsDesc}>
+            <div className="space-y-3">
+              <Toggle
+                checked={settings.auto_refresh}
+                onChange={(v) => update('auto_refresh', v)}
+                label={th.settings.autoRefresh}
+                description="อัปเดตโปสเตอร์เมื่อมีการเปลี่ยนแปลง (สถานะห้องยังอัปเดตเสมอ)"
               />
-              <div className="mt-2 flex justify-between text-xs text-slate-400">
-                <span>3 {th.settings.seconds}</span>
-                <span>60 {th.settings.seconds}</span>
+              <Toggle
+                checked={settings.fullscreen_mode}
+                onChange={(v) => update('fullscreen_mode', v)}
+                label={th.settings.fullscreen}
+                description="แสดงปุ่มเปิดเต็มจอบนหน้าจอแสดงผล"
+              />
+              <Toggle
+                checked={settings.show_header_overlay}
+                onChange={(v) => update('show_header_overlay', v)}
+                label={th.settings.headerOverlay}
+                description={th.settings.headerOverlayDesc}
+              />
+              <Toggle
+                checked={settings.show_footer_ticker}
+                onChange={(v) => update('show_footer_ticker', v)}
+                label={th.settings.footerTicker}
+                description={th.settings.footerTickerDesc}
+              />
+            </div>
+          </GlassCard>
+
+          <GlassCard title="ความทึบของแผงทับภาพ" subtitle="ปรับพื้นหลังเวลา สถานะห้อง และแถบข้อความให้เหมาะกับโปสเตอร์">
+            {!overlaySupported && (
+              <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                ทดลองดูในภาพตัวอย่างได้ แต่ต้องเพิ่มคอลัมน์ overlay_opacity ใน Supabase ก่อนจึงจะบันทึกค่านี้ได้
+              </p>
+            )}
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="ความทึบของแผงทับภาพ">
+              {OVERLAY_LEVELS.map((level) => (
+                <button
+                  key={level.value}
+                  type="button"
+                  onClick={() => update('overlay_opacity', level.value)}
+                  aria-pressed={settings.overlay_opacity === level.value}
+                  className={`rounded-xl border px-3 py-3 text-sm font-semibold transition-colors ${
+                    settings.overlay_opacity === level.value
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-primary/40'
+                  }`}
+                >
+                  {level.label}
+                </button>
+              ))}
+            </div>
+          </GlassCard>
+
+          <GlassCard title={th.settings.ticker} subtitle={th.settings.tickerDesc}>
+            <textarea
+              value={settings.ticker_text}
+              onChange={(e) => update('ticker_text', e.target.value)}
+              disabled={!settings.show_footer_ticker}
+              rows={3}
+              className="input-field resize-none"
+              placeholder={th.settings.tickerPlaceholder}
+            />
+            <div className="mt-3 space-y-1.5">
+              <p className="text-xs font-medium text-slate-500">ข้อความสำเร็จรูป (คลิกเพื่อใช้งาน):</p>
+              <div className="flex flex-wrap gap-2">
+                {TICKER_PRESETS.map((preset, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={!settings.show_footer_ticker}
+                    onClick={() => update('ticker_text', preset)}
+                    className="max-w-full truncate rounded-lg border border-slate-200 bg-white/80 px-2.5 py-1 text-xs text-slate-600 transition-colors hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                    title={preset}
+                  >
+                    {preset}
+                  </button>
+                ))}
               </div>
             </div>
+          </GlassCard>
 
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-slate-700">
-                {th.settings.transition}
-              </label>
-              <select
-                value={settings.transition_effect}
-                onChange={(e) => update('transition_effect', e.target.value)}
-                className="input-field"
-              >
-                {TRANSITIONS.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </GlassCard>
-
-        <GlassCard title={th.settings.displayOptions} subtitle={th.settings.displayOptionsDesc}>
-          <div className="space-y-3">
-            <Toggle
-              checked={settings.auto_refresh}
-              onChange={(v) => update('auto_refresh', v)}
-              label={th.settings.autoRefresh}
-              description="อัปเดตโปสเตอร์เมื่อมีการเปลี่ยนแปลง (สถานะห้องยังอัปเดตเสมอ)"
-            />
-            <Toggle
-              checked={settings.fullscreen_mode}
-              onChange={(v) => update('fullscreen_mode', v)}
-              label={th.settings.fullscreen}
-              description="แสดงปุ่มเปิดเต็มจอบนหน้าจอแสดงผล"
-            />
-            <Toggle
-              checked={settings.show_header_overlay}
-              onChange={(v) => update('show_header_overlay', v)}
-              label={th.settings.headerOverlay}
-              description={th.settings.headerOverlayDesc}
-            />
-            <Toggle
-              checked={settings.show_footer_ticker}
-              onChange={(v) => update('show_footer_ticker', v)}
-              label={th.settings.footerTicker}
-              description={th.settings.footerTickerDesc}
-            />
-          </div>
-        </GlassCard>
-
-        <GlassCard title="ความทึบของแผงทับภาพ" subtitle="ปรับพื้นหลังเวลา สถานะห้อง และแถบข้อความให้เหมาะกับโปสเตอร์">
-          {!overlaySupported && (
-            <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              ทดลองดูในภาพตัวอย่างได้ แต่ต้องเพิ่มคอลัมน์ overlay_opacity ใน Supabase ก่อนจึงจะบันทึกค่านี้ได้
-            </p>
-          )}
-          <div className="grid grid-cols-3 gap-2" role="group" aria-label="ความทึบของแผงทับภาพ">
-            {OVERLAY_LEVELS.map((level) => (
-              <button
-                key={level.value}
-                type="button"
-                onClick={() => update('overlay_opacity', level.value)}
-                aria-pressed={settings.overlay_opacity === level.value}
-                className={`rounded-xl border px-3 py-3 text-sm font-semibold transition-colors ${
-                  settings.overlay_opacity === level.value
-                    ? 'border-primary bg-primary/10 text-primary'
-                    : 'border-slate-200 bg-white text-slate-600 hover:border-primary/40'
-                }`}
-              >
-                {level.label}
-              </button>
-            ))}
-          </div>
-        </GlassCard>
-
-        <GlassCard title={th.settings.ticker} subtitle={th.settings.tickerDesc}>
-          <textarea
-            value={settings.ticker_text}
-            onChange={(e) => update('ticker_text', e.target.value)}
-            disabled={!settings.show_footer_ticker}
-            rows={3}
-            className="input-field resize-none"
-            placeholder={th.settings.tickerPlaceholder}
-          />
-        </GlassCard>
-
-        <button type="submit" disabled={saving} className="btn-primary px-8 py-3">
-          {saving ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {th.settings.saving}
-            </>
-          ) : (
-            <>
-              <Save className="h-4 w-4" />
-              {th.settings.save}
-            </>
-          )}
-        </button>
-      </form>
-      <DisplayPreview settings={settings} images={previewImages} />
+          <button type="submit" disabled={saving} className="btn-primary px-8 py-3">
+            {saving ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {th.settings.saving}
+              </>
+            ) : (
+              <>
+                <Save className="h-4 w-4" />
+                {th.settings.save}
+              </>
+            )}
+          </button>
+        </form>
+        <DisplayPreview settings={settings} images={previewImages} />
       </div>
     </div>
   )

@@ -1,10 +1,23 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Images, CheckCircle, Calendar, Upload, Settings, Tv, ArrowRight, Wifi, WifiOff } from 'lucide-react'
+import {
+  ArrowRight,
+  Calendar,
+  Check,
+  CheckCircle,
+  Clock3,
+  Copy,
+  Images,
+  Settings,
+  Tv,
+  Upload,
+  Wifi,
+  WifiOff,
+} from 'lucide-react'
 import { format } from 'date-fns'
 import { th as thLocale } from 'date-fns/locale'
 import { supabase } from '../lib/supabase'
-import { supabaseBooking } from '../lib/supabaseBooking'
+import { computeRoomStatusMap, fetchBookingSnapshot, getRoomDisplayName } from '../lib/roomDisplay'
 import StatCard from '../components/StatCard'
 import GlassCard from '../components/GlassCard'
 import PageHeader from '../components/PageHeader'
@@ -12,12 +25,19 @@ import { th } from '../i18n/th'
 
 export default function Dashboard() {
   const [stats, setStats] = useState({ total: 0, active: 0, lastUpload: null })
-  const [bookingStatus, setBookingStatus] = useState({ state: 'loading', roomCount: 0 })
+  const [bookingState, setBookingState] = useState({
+    status: 'loading',
+    rooms: [],
+    statusMap: {},
+  })
   const [loading, setLoading] = useState(true)
+  const [copiedUrl, setCopiedUrl] = useState(false)
 
   useEffect(() => {
     fetchStats()
-    fetchBookingConnection()
+    loadRoomStatuses()
+    const timer = setInterval(loadRoomStatuses, 60_000)
+    return () => clearInterval(timer)
   }, [])
 
   async function fetchStats() {
@@ -41,17 +61,27 @@ export default function Dashboard() {
     }
   }
 
-  async function fetchBookingConnection() {
-    try {
-      const { count, error } = await supabaseBooking
-        .from('rooms')
-        .select('id', { count: 'exact', head: true })
+  async function loadRoomStatuses() {
+    const snapshot = await fetchBookingSnapshot()
+    if (snapshot.error) {
+      setBookingState({ status: 'error', rooms: [], statusMap: {} })
+      return
+    }
+    setBookingState({
+      status: 'connected',
+      rooms: snapshot.rooms,
+      statusMap: computeRoomStatusMap(snapshot.rooms, snapshot.bookings),
+    })
+  }
 
-      if (error) throw error
-      setBookingStatus({ state: 'connected', roomCount: count ?? 0 })
+  const handleCopyDisplayUrl = async () => {
+    try {
+      const url = `${window.location.origin}/display`
+      await navigator.clipboard.writeText(url)
+      setCopiedUrl(true)
+      setTimeout(() => setCopiedUrl(false), 2500)
     } catch (err) {
-      console.error('Failed to check booking connection:', err)
-      setBookingStatus({ state: 'error', roomCount: 0 })
+      console.error('Failed to copy display URL:', err)
     }
   }
 
@@ -116,14 +146,14 @@ export default function Dashboard() {
           <p className="mb-4 text-sm leading-relaxed text-slate-600">{th.dashboard.tvDisplayHint}</p>
 
           <div className="mb-5 flex items-center gap-2.5 rounded-xl border border-slate-200/70 bg-white/70 px-3.5 py-2.5 text-xs font-medium">
-            {bookingStatus.state === 'connected' ? (
+            {bookingState.status === 'connected' ? (
               <>
                 <Wifi className="h-4 w-4 shrink-0 text-emerald-500" />
                 <span className="text-slate-700">
-                  เชื่อมต่อระบบจองห้องปกติ ({bookingStatus.roomCount} ห้อง)
+                  เชื่อมต่อระบบจองห้องปกติ ({bookingState.rooms.length} ห้อง)
                 </span>
               </>
-            ) : bookingStatus.state === 'error' ? (
+            ) : bookingState.status === 'error' ? (
               <>
                 <WifiOff className="h-4 w-4 shrink-0 text-red-500" />
                 <span className="text-red-600">ไม่สามารถเชื่อมต่อระบบจองห้องประชุมได้</span>
@@ -133,12 +163,85 @@ export default function Dashboard() {
             )}
           </div>
 
-          <a href="/display" target="_blank" rel="noopener noreferrer" className="btn-primary">
-            <Tv className="h-4 w-4" />
-            {th.dashboard.openDisplay}
-          </a>
+          <div className="flex flex-wrap items-center gap-3">
+            <a href="/display" target="_blank" rel="noopener noreferrer" className="btn-primary">
+              <Tv className="h-4 w-4" />
+              {th.dashboard.openDisplay}
+            </a>
+            <button type="button" onClick={handleCopyDisplayUrl} className="btn-secondary">
+              {copiedUrl ? (
+                <>
+                  <Check className="h-4 w-4 text-emerald-500" />
+                  คัดลอกลิงก์แล้ว
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" />
+                  คัดลอกลิงก์จอทีวี
+                </>
+              )}
+            </button>
+          </div>
         </GlassCard>
       </div>
+
+      {bookingState.status === 'connected' && bookingState.rooms.length > 0 && (
+        <GlassCard
+          title="สถานะห้องประชุมปัจจุบัน"
+          subtitle="ข้อมูลสดจากระบบจองห้องประชุม (อัปเดตทุก 1 นาที)"
+        >
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {bookingState.rooms.map((room) => {
+              const info = bookingState.statusMap[room.id] ?? { isBusy: false, booking: null, nextBooking: null }
+              return (
+                <div
+                  key={room.id}
+                  className={`rounded-2xl border p-4 transition-colors ${
+                    info.isBusy
+                      ? 'border-red-200/80 bg-red-50/50'
+                      : 'border-emerald-200/80 bg-emerald-50/40'
+                  }`}
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="truncate text-sm font-bold text-slate-800">
+                      {getRoomDisplayName(room.name)}
+                    </p>
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        info.isBusy
+                          ? 'bg-red-100 text-red-700'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
+                      {info.isBusy ? 'ไม่ว่าง' : 'ว่าง'}
+                    </span>
+                  </div>
+
+                  {info.isBusy && info.booking ? (
+                    <div className="space-y-1 text-xs text-slate-600">
+                      {info.booking.topic && (
+                        <p className="truncate font-medium text-slate-800">{info.booking.topic}</p>
+                      )}
+                      <p className="flex items-center gap-1 text-slate-500">
+                        <Clock3 className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {info.booking.time_start} – {info.booking.time_end} ({info.booking.remainingLabel})
+                        </span>
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">
+                      {info.nextBooking
+                        ? `ว่างจนถึง ${info.nextBooking.time_start} (${info.nextBooking.topic})`
+                        : 'พร้อมใช้งานตลอดวัน'}
+                    </p>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </GlassCard>
+      )}
     </div>
   )
 }

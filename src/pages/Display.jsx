@@ -1,38 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { CalendarClock, Clock3, FileText, Maximize2, UserRound } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CalendarClock, Clock3, FileText, Maximize2, Pause, UserRound, WifiOff } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { supabaseBooking } from '../lib/supabaseBooking'
 import { preloadImage, pruneImageCache } from '../lib/preloadImage'
+import { computeRoomStatusMap, fetchBookingSnapshot, getRoomDisplayName } from '../lib/roomDisplay'
+import { isImageScheduledNow } from '../lib/imageSchedule'
 import DisplayClock from '../components/DisplayClock'
 import { th } from '../i18n/th'
 
 const TRANSITION_MS = 1000
-
-const ROOM_NAME_MAP = {
-  'ห้องประชุมชั้นล่าง': 'ห้อง CONFERENCE',
-}
-
-const getRoomDisplayName = (name) => {
-  const trimmed = (name || '').trim()
-  return ROOM_NAME_MAP[trimmed] || name
-}
-
-const formatBangkokTime = (isoString) => {
-  if (!isoString) return ''
-  return new Date(isoString).toLocaleTimeString('th-TH', {
-    timeZone: 'Asia/Bangkok',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
-}
-
-const formatRemainingTime = (minutes) => {
-  if (minutes < 60) return `เหลือ ${minutes} นาที`
-  const hours = Math.floor(minutes / 60)
-  const mins = minutes % 60
-  return mins > 0 ? `เหลือ ${hours} ชม. ${mins} นาที` : `เหลือ ${hours} ชม.`
-}
+const CURSOR_IDLE_MS = 3000
 
 const DEFAULT_SETTINGS = {
   slide_interval: 10,
@@ -46,66 +23,36 @@ const DEFAULT_SETTINGS = {
 }
 
 export default function Display() {
-  const [images, setImages] = useState([])
+  const [rawImages, setRawImages] = useState([])
+  const [scheduleNow, setScheduleNow] = useState(() => Date.now())
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
   const [currentIndex, setCurrentIndex] = useState(0)
   const [prevIndex, setPrevIndex] = useState(null)
   const [animating, setAnimating] = useState(false)
+  const [isPaused, setIsPaused] = useState(false)
   const [bookings, setBookings] = useState([])
   const [rooms, setRooms] = useState([])
   const [roomStatusMap, setRoomStatusMap] = useState({})
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement))
   const [fullscreenError, setFullscreenError] = useState('')
+  const [isOffline, setIsOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false))
+  const [cursorHidden, setCursorHidden] = useState(false)
   const intervalRef = useRef(null)
   const animationRef = useRef(null)
+  const cursorTimerRef = useRef(null)
   const transitionPendingRef = useRef(false)
   const playlistVersionRef = useRef(0)
-  const imagesRef = useRef([])
+  const rawImagesRef = useRef([])
 
-  const fetchRoomsFromBookingSystem = useCallback(async () => {
-    try {
-      const { data, error } = await supabaseBooking
-        .from('rooms')
-        .select('id, name, floor, location, color')
-        .order('name')
-      if (error) {
-        console.error('Failed to fetch rooms:', error.message)
-        return
-      }
-      if (data) setRooms(data)
-    } catch (err) {
-      console.error('Failed to fetch rooms:', err)
-    }
-  }, [])
+  const images = useMemo(
+    () => rawImages.filter((img) => isImageScheduledNow(img, scheduleNow)),
+    [rawImages, scheduleNow]
+  )
 
-  const fetchBookingsFromBookingSystem = useCallback(async () => {
-    try {
-      const now = new Date()
-      const bangkokDate = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Bangkok',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(now)
-
-      const todayStartUTC = new Date(`${bangkokDate}T00:00:00+07:00`).toISOString()
-      const todayEndUTC = new Date(`${bangkokDate}T23:59:59+07:00`).toISOString()
-
-      const { data, error } = await supabaseBooking
-        .from('bookings')
-        .select('id, title, organizer, start_time, end_time, room_id')
-        .gte('end_time', todayStartUTC)
-        .lte('start_time', todayEndUTC)
-        .order('start_time', { ascending: true })
-
-      if (error) {
-        console.error('Failed to fetch bookings:', error.message)
-        return
-      }
-      if (data) setBookings(data)
-    } catch (err) {
-      console.error('Failed to fetch bookings:', err)
-    }
+  const syncBookingSnapshot = useCallback(async () => {
+    const snapshot = await fetchBookingSnapshot()
+    setRooms(snapshot.rooms)
+    setBookings(snapshot.bookings)
   }, [])
 
   const fetchImages = useCallback(async () => {
@@ -122,19 +69,22 @@ export default function Display() {
       }
       if (data) {
         const unchanged =
-          imagesRef.current.length === data.length &&
-          imagesRef.current.every(
+          rawImagesRef.current.length === data.length &&
+          rawImagesRef.current.every(
             (image, index) =>
-              image.id === data[index].id && image.image_url === data[index].image_url
+              image.id === data[index].id &&
+              image.image_url === data[index].image_url &&
+              image.start_at === data[index].start_at &&
+              image.end_at === data[index].end_at
           )
         if (unchanged) return
 
-        imagesRef.current = data
+        rawImagesRef.current = data
         pruneImageCache(data.map((img) => img.image_url))
         playlistVersionRef.current += 1
         transitionPendingRef.current = false
         clearTimeout(animationRef.current)
-        setImages(data)
+        setRawImages(data)
         setCurrentIndex(0)
         setPrevIndex(null)
         setAnimating(false)
@@ -173,20 +123,38 @@ export default function Display() {
   useEffect(() => {
     fetchImages()
     fetchSettings()
-    fetchBookingsFromBookingSystem()
-    fetchRoomsFromBookingSystem()
-  }, [fetchImages, fetchSettings, fetchBookingsFromBookingSystem, fetchRoomsFromBookingSystem])
+    syncBookingSnapshot()
+  }, [fetchImages, fetchSettings, syncBookingSnapshot])
+
+  useEffect(() => {
+    const timer = setInterval(() => setScheduleNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (images.length > 0 && currentIndex >= images.length) {
+      setCurrentIndex(0)
+      setPrevIndex(null)
+      setAnimating(false)
+    }
+  }, [images.length, currentIndex])
 
   useEffect(() => {
     const handleOnline = () => {
+      setIsOffline(false)
       fetchImages()
       fetchSettings()
-      fetchBookingsFromBookingSystem()
-      fetchRoomsFromBookingSystem()
+      syncBookingSnapshot()
     }
+    const handleOffline = () => setIsOffline(true)
+
     window.addEventListener('online', handleOnline)
-    return () => window.removeEventListener('online', handleOnline)
-  }, [fetchImages, fetchSettings, fetchBookingsFromBookingSystem, fetchRoomsFromBookingSystem])
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [fetchImages, fetchSettings, syncBookingSnapshot])
 
   useEffect(() => {
     const settingsChannel = supabase
@@ -196,25 +164,23 @@ export default function Display() {
 
     const bookingsChannel = supabaseBooking
       .channel('booking-system-bookings')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, () => fetchBookingsFromBookingSystem())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, syncBookingSnapshot)
       .subscribe()
 
     const roomsChannel = supabaseBooking
       .channel('booking-system-rooms')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms' }, fetchRoomsFromBookingSystem)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms' }, syncBookingSnapshot)
       .subscribe()
 
-    const refreshInterval = setInterval(() => fetchBookingsFromBookingSystem(), 60_000)
-    const roomsRefreshInterval = setInterval(fetchRoomsFromBookingSystem, 5 * 60_000)
+    const refreshInterval = setInterval(syncBookingSnapshot, 60_000)
 
     return () => {
       supabase.removeChannel(settingsChannel)
       supabaseBooking.removeChannel(bookingsChannel)
       supabaseBooking.removeChannel(roomsChannel)
       clearInterval(refreshInterval)
-      clearInterval(roomsRefreshInterval)
     }
-  }, [fetchSettings, fetchBookingsFromBookingSystem, fetchRoomsFromBookingSystem])
+  }, [fetchSettings, syncBookingSnapshot])
 
   useEffect(() => {
     if (!settings.auto_refresh) return
@@ -232,61 +198,17 @@ export default function Display() {
   }, [settings.auto_refresh, fetchImages])
 
   useEffect(() => {
-    if (!rooms.length) return
-
-    const computeStatus = () => {
-      const nowMs = Date.now()
-      const map = {}
-
-      rooms.forEach((room) => {
-        const roomBookings = bookings.filter((b) => b.room_id === room.id)
-
-        const activeBooking = roomBookings.find((b) => {
-          const startMs = new Date(b.start_time).getTime()
-          const endMs = new Date(b.end_time).getTime()
-          return Number.isFinite(startMs) && Number.isFinite(endMs) && nowMs >= startMs && nowMs <= endMs
-        })
-
-        const nextBooking = roomBookings.find((b) => {
-          const startMs = new Date(b.start_time).getTime()
-          return Number.isFinite(startMs) && startMs > nowMs
-        })
-
-        let bookingDetails = null
-        if (activeBooking) {
-          const startMs = new Date(activeBooking.start_time).getTime()
-          const endMs = new Date(activeBooking.end_time).getTime()
-          const durationMs = Math.max(1, endMs - startMs)
-          const progressPercent = Math.min(100, Math.max(0, Math.round(((nowMs - startMs) / durationMs) * 100)))
-          const remainingMinutes = Math.max(1, Math.ceil((endMs - nowMs) / 60_000))
-
-          bookingDetails = {
-            topic: activeBooking.title,
-            booked_by: activeBooking.organizer,
-            time_start: formatBangkokTime(activeBooking.start_time),
-            time_end: formatBangkokTime(activeBooking.end_time),
-            progressPercent,
-            remainingLabel: formatRemainingTime(remainingMinutes),
-          }
-        }
-
-        map[room.id] = {
-          isBusy: Boolean(activeBooking),
-          booking: bookingDetails,
-          nextBooking: nextBooking
-            ? {
-                topic: nextBooking.title,
-                time_start: formatBangkokTime(nextBooking.start_time),
-              }
-            : null,
-        }
-      })
-
-      setRoomStatusMap(map)
+    if (!rooms.length) {
+      setRoomStatusMap({})
+      return
     }
 
-    computeStatus()
-    const interval = setInterval(computeStatus, 30_000)
+    const updateStatus = () => {
+      setRoomStatusMap(computeRoomStatusMap(rooms, bookings, Date.now()))
+    }
+
+    updateStatus()
+    const interval = setInterval(updateStatus, 30_000)
     return () => clearInterval(interval)
   }, [rooms, bookings])
 
@@ -302,18 +224,48 @@ export default function Display() {
     }
   }, [settings.fullscreen_mode])
 
-  const enterFullscreen = async () => {
+  const enterFullscreen = useCallback(async () => {
     setFullscreenError('')
     try {
       await document.documentElement.requestFullscreen()
     } catch {
       setFullscreenError('เปิดเต็มจอไม่สำเร็จ กรุณาอนุญาตโหมดเต็มจอในเบราว์เซอร์')
     }
-  }
+  }, [])
+
+  const toggleFullscreen = useCallback(async () => {
+    setFullscreenError('')
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen()
+      } else {
+        await document.documentElement.requestFullscreen()
+      }
+    } catch {
+      setFullscreenError('สลับโหมดเต็มจอไม่สำเร็จ กรุณาอนุญาตโหมดเต็มจอในเบราว์เซอร์')
+    }
+  }, [])
 
   useEffect(() => {
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = '' }
+  }, [])
+
+  useEffect(() => {
+    const resetCursorTimer = () => {
+      setCursorHidden(false)
+      clearTimeout(cursorTimerRef.current)
+      cursorTimerRef.current = setTimeout(() => setCursorHidden(true), CURSOR_IDLE_MS)
+    }
+
+    resetCursorTimer()
+    window.addEventListener('mousemove', resetCursorTimer, { passive: true })
+    window.addEventListener('pointerdown', resetCursorTimer, { passive: true })
+    return () => {
+      clearTimeout(cursorTimerRef.current)
+      window.removeEventListener('mousemove', resetCursorTimer)
+      window.removeEventListener('pointerdown', resetCursorTimer)
+    }
   }, [])
 
   useEffect(() => {
@@ -327,45 +279,72 @@ export default function Display() {
     clearTimeout(animationRef.current)
   }, [])
 
-  const goToNext = useCallback(async () => {
-    if (images.length <= 1 || transitionPendingRef.current) return
-    transitionPendingRef.current = true
-    const playlistVersion = playlistVersionRef.current
+  const stepSlide = useCallback(
+    async (direction) => {
+      if (images.length <= 1 || transitionPendingRef.current) return
+      transitionPendingRef.current = true
+      const playlistVersion = playlistVersionRef.current
 
-    // Try upcoming slides in order so a single broken image never stalls the slideshow
-    let targetIndex = null
-    for (let offset = 1; offset < images.length; offset++) {
-      const candidateIndex = (currentIndex + offset) % images.length
-      const ready = await preloadImage(images[candidateIndex].image_url)
-      if (playlistVersion !== playlistVersionRef.current) return
-      if (ready) {
-        targetIndex = candidateIndex
-        break
+      let targetIndex = null
+      for (let offset = 1; offset < images.length; offset++) {
+        const candidateIndex = (currentIndex + direction * offset + images.length) % images.length
+        const ready = await preloadImage(images[candidateIndex].image_url)
+        if (playlistVersion !== playlistVersionRef.current) return
+        if (ready) {
+          targetIndex = candidateIndex
+          break
+        }
       }
-    }
 
-    if (targetIndex === null) {
-      transitionPendingRef.current = false
-      return
-    }
+      if (targetIndex === null) {
+        transitionPendingRef.current = false
+        return
+      }
 
-    setAnimating(true)
-    setPrevIndex(currentIndex)
-    setCurrentIndex(targetIndex)
-    clearTimeout(animationRef.current)
-    animationRef.current = setTimeout(() => {
-      setAnimating(false)
-      setPrevIndex(null)
-      transitionPendingRef.current = false
-    }, TRANSITION_MS)
-  }, [images, currentIndex])
+      setAnimating(true)
+      setPrevIndex(currentIndex)
+      setCurrentIndex(targetIndex)
+      clearTimeout(animationRef.current)
+      animationRef.current = setTimeout(() => {
+        setAnimating(false)
+        setPrevIndex(null)
+        transitionPendingRef.current = false
+      }, TRANSITION_MS)
+    },
+    [images, currentIndex]
+  )
+
+  const goToNext = useCallback(() => stepSlide(1), [stepSlide])
+  const goToPrev = useCallback(() => stepSlide(-1), [stepSlide])
 
   useEffect(() => {
-    if (images.length <= 1) return
+    if (images.length <= 1 || isPaused) return
     clearInterval(intervalRef.current)
     intervalRef.current = setInterval(goToNext, settings.slide_interval * 1000)
     return () => clearInterval(intervalRef.current)
-  }, [images.length, settings.slide_interval, goToNext])
+  }, [images.length, settings.slide_interval, isPaused, goToNext])
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      if (event.code === 'ArrowRight') {
+        event.preventDefault()
+        goToNext()
+      } else if (event.code === 'ArrowLeft') {
+        event.preventDefault()
+        goToPrev()
+      } else if (event.code === 'Space') {
+        event.preventDefault()
+        setIsPaused((prev) => !prev)
+      } else if (event.code === 'KeyF') {
+        event.preventDefault()
+        toggleFullscreen()
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [goToNext, goToPrev, toggleFullscreen])
 
   const renderSlide = (image, type) => {
     if (!image) return null
@@ -380,7 +359,7 @@ export default function Display() {
         <img
           src={image.image_url}
           alt={image.title}
-          className="display-slide-img display-slide-img--kenburns"
+          className={`display-slide-img display-slide-img--kenburns ${isPaused ? 'display-slide-img--paused' : ''}`}
           style={{ '--slide-duration': `${Math.max(4, settings.slide_interval)}s` }}
           draggable={false}
         />
@@ -395,7 +374,7 @@ export default function Display() {
 
   return (
     <div
-      className={`display-mode display-poster ${hasTicker ? 'display-has-ticker' : ''} ${hasRooms ? 'display-has-rooms' : ''}`}
+      className={`display-mode display-poster ${hasTicker ? 'display-has-ticker' : ''} ${hasRooms ? 'display-has-rooms' : ''} ${cursorHidden ? 'display-cursor-hidden' : ''}`}
       style={{ '--display-overlay-opacity': settings.overlay_opacity }}
     >
       <img className="display-brand-background" src="/display-brand-bg.png" alt="" aria-hidden="true" />
@@ -419,6 +398,25 @@ export default function Display() {
         </div>
       )}
 
+      {(isOffline || images.length > 1 || isPaused) && (
+        <div className="display-status-pills">
+          {isOffline && (
+            <span className="display-offline-pill" role="status">
+              <WifiOff aria-hidden="true" />
+              ออฟไลน์ — กำลังเชื่อมต่อใหม่
+            </span>
+          )}
+          {(images.length > 1 || isPaused) && images.length > 0 && (
+            <span className="display-slide-counter">
+              {isPaused && <Pause aria-hidden="true" />}
+              <span>
+                {currentIndex + 1} / {images.length}
+              </span>
+            </span>
+          )}
+        </div>
+      )}
+
       <main className="display-stage">
         {images.length === 0 ? (
           <div className="display-empty-state">
@@ -432,7 +430,7 @@ export default function Display() {
               <div className="display-slide-progress" aria-hidden="true">
                 <div
                   key={`${currentImage?.id}-${currentIndex}-${settings.slide_interval}`}
-                  className="display-slide-progress-bar"
+                  className={`display-slide-progress-bar ${isPaused ? 'display-slide-progress-bar--paused' : ''}`}
                   style={{ '--slide-duration': `${Math.max(2, settings.slide_interval)}s` }}
                 />
               </div>

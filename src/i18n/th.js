@@ -1,6 +1,6 @@
 export const th = {
-  appName: 'AOT Digital Signage',
-  appSubtitle: 'ระบบจัดการป้ายดิจิทัล',
+  appName: 'CM Digital Signage',
+  appSubtitle: 'บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด',
 
   nav: {
     dashboard: 'แดชบอร์ด',
@@ -89,7 +89,7 @@ export const th = {
     footerTickerDesc: 'แสดงข้อความเลื่อนที่ด้านล่าง',
     ticker: 'ข้อความแถบวิ่ง',
     tickerDesc: 'ข้อความที่แสดงเลื่อนด้านล่างจอ',
-    tickerPlaceholder: 'ยินดีต้อนรับสู่ระบบ AOT Digital Signage',
+    tickerPlaceholder: 'บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด',
     save: 'บันทึกการตั้งค่า',
     saving: 'กำลังบันทึก...',
     saved: 'บันทึกการตั้งค่าเรียบร้อยแล้ว',

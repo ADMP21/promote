@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { Monitor, Mail, Lock, Loader2, AlertCircle, Sparkles } from 'lucide-react'
+import { Mail, Lock, Loader2, AlertCircle, Sparkles, Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { ADMIN_EMAIL } from '../config/auth'
 import { th } from '../i18n/th'
@@ -10,6 +10,7 @@ export default function Login() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -49,8 +50,8 @@ export default function Login() {
 
       <div className="login-card relative w-full max-w-md rounded-3xl p-8 sm:p-10">
         <div className="mb-8 text-center">
-          <div className="login-logo mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-2xl">
-            <Monitor className="h-9 w-9 text-white" />
+          <div className="mx-auto mb-5 flex h-20 w-fit max-w-[200px] items-center justify-center rounded-2xl bg-white px-5 py-3 shadow-md ring-1 ring-slate-100">
+            <img src="/cm-logo.png" alt="CM Logo" className="h-12 w-auto object-contain" />
           </div>
           <h1 className="text-gradient text-2xl font-bold sm:text-3xl">{th.appName}</h1>
           <p className="mt-2 text-sm text-slate-500">{th.login.subtitle}</p>
@@ -98,14 +99,23 @@ export default function Login() {
               <Lock className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 id="password"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="input-field pl-10"
+                className="input-field pr-10 pl-10"
                 placeholder="••••••••"
                 required
                 autoComplete="current-password"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+                aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                title={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
           </div>
 

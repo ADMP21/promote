@@ -1,14 +1,32 @@
 import { useEffect, useState } from 'react'
 import { format } from 'date-fns'
 import { th as thLocale } from 'date-fns/locale'
+import { Monitor, Smartphone } from 'lucide-react'
 import { preloadImage } from '../lib/preloadImage'
+import { computeRoomStatusMap, fetchBookingSnapshot, getRoomDisplayName } from '../lib/roomDisplay'
 
 export default function DisplayPreview({ settings, images }) {
   const [index, setIndex] = useState(0)
   const [previousIndex, setPreviousIndex] = useState(null)
   const [animating, setAnimating] = useState(false)
+  const [orientation, setOrientation] = useState('portrait')
+  const [liveRooms, setLiveRooms] = useState([])
+  const [roomStatusMap, setRoomStatusMap] = useState({})
+
   const image = images[index % images.length]
   const previousImage = previousIndex === null ? null : images[previousIndex % images.length]
+
+  useEffect(() => {
+    let active = true
+    fetchBookingSnapshot().then((snapshot) => {
+      if (!active) return
+      setLiveRooms(snapshot.rooms)
+      setRoomStatusMap(computeRoomStatusMap(snapshot.rooms, snapshot.bookings))
+    })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     if (images.length < 2) return
@@ -41,13 +59,55 @@ export default function DisplayPreview({ settings, images }) {
     return () => clearTimeout(timer)
   }, [animating, index])
 
+  const previewRooms = liveRooms.slice(0, 4).map((room) => {
+    const status = roomStatusMap[room.id]
+    return {
+      id: room.id,
+      name: getRoomDisplayName(room.name),
+      isBusy: Boolean(status?.isBusy),
+    }
+  })
+
   return (
-    <aside className="glass-card rounded-3xl p-5 xl:sticky xl:top-32">
-      <div className="mb-4">
-        <h2 className="font-bold text-slate-800">ตัวอย่างจอแนวตั้ง 9:16</h2>
-        <p className="text-sm text-slate-500">แสดงผลตามค่าที่เลือก ก่อนกดบันทึก</p>
+    <aside className="glass-card rounded-3xl p-5 xl:sticky xl:top-28">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-bold text-slate-800">
+            {orientation === 'portrait' ? 'ตัวอย่างจอแนวตั้ง 9:16' : 'ตัวอย่างจอแนวนอน 16:9'}
+          </h2>
+          <p className="text-xs text-slate-500">แสดงผลตามค่าที่เลือก ก่อนกดบันทึก</p>
+        </div>
+
+        <div className="inline-flex rounded-xl bg-white/80 p-1 ring-1 ring-slate-200/80" role="group" aria-label="สัดส่วนตัวอย่างจอ">
+          <button
+            type="button"
+            onClick={() => setOrientation('portrait')}
+            aria-pressed={orientation === 'portrait'}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+              orientation === 'portrait' ? 'bg-primary text-white shadow-sm' : 'text-slate-600 hover:text-primary'
+            }`}
+          >
+            <Smartphone className="h-3.5 w-3.5" />
+            9:16
+          </button>
+          <button
+            type="button"
+            onClick={() => setOrientation('landscape')}
+            aria-pressed={orientation === 'landscape'}
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+              orientation === 'landscape' ? 'bg-primary text-white shadow-sm' : 'text-slate-600 hover:text-primary'
+            }`}
+          >
+            <Monitor className="h-3.5 w-3.5" />
+            16:9
+          </button>
+        </div>
       </div>
-      <div className="settings-preview" style={{ '--display-overlay-opacity': settings.overlay_opacity }}>
+
+      <div
+        className={`settings-preview ${orientation === 'landscape' ? 'settings-preview--landscape' : ''}`}
+        style={{ '--display-overlay-opacity': settings.overlay_opacity }}
+      >
         <img className="settings-preview-brand-background" src="/display-brand-bg.png" alt="" />
         {image ? (
           <>
@@ -80,8 +140,21 @@ export default function DisplayPreview({ settings, images }) {
           )}
         </div>
         <div className={`settings-preview-rooms ${settings.show_footer_ticker && settings.ticker_text ? 'settings-preview-rooms--ticker' : ''}`}>
-          <div><span>ห้องประชุม</span><strong>● ว่าง</strong></div>
-          <div><span>สถานะจากเว็บจอง</span><strong>● ว่าง</strong></div>
+          {previewRooms.length > 0 ? (
+            previewRooms.map((room) => (
+              <div key={room.id}>
+                <span className="truncate">{room.name}</span>
+                <strong className={room.isBusy ? 'settings-preview-badge--busy' : ''}>
+                  ● {room.isBusy ? 'ไม่ว่าง' : 'ว่าง'}
+                </strong>
+              </div>
+            ))
+          ) : (
+            <>
+              <div><span>ห้องประชุม</span><strong>● ว่าง</strong></div>
+              <div><span>สถานะจากเว็บจอง</span><strong>● ว่าง</strong></div>
+            </>
+          )}
         </div>
         {settings.show_footer_ticker && settings.ticker_text && (
           <div className="settings-preview-ticker">
@@ -89,7 +162,11 @@ export default function DisplayPreview({ settings, images }) {
           </div>
         )}
       </div>
-      <p className="mt-3 text-xs text-slate-500">ชื่อและสถานะห้องในภาพนี้เป็นตัวอย่าง จอจริงดึงข้อมูลจากเว็บจอง</p>
+      <p className="mt-3 text-xs text-slate-500">
+        {previewRooms.length > 0
+          ? 'แสดงสถานะห้องจริงจากระบบจองห้องประชุม'
+          : 'ชื่อและสถานะห้องในภาพนี้เป็นตัวอย่าง จอจริงดึงข้อมูลจากเว็บจอง'}
+      </p>
     </aside>
   )
 }

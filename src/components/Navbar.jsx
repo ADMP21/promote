@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Image, Settings, LogOut, Monitor, Tv } from 'lucide-react'
+import { LayoutDashboard, Image, Settings, LogOut, Tv } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { th } from '../i18n/th'
 
@@ -22,8 +22,8 @@ export default function Navbar() {
     <header className="glass sticky top-0 z-50 border-b border-white/50">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
         <div className="flex items-center gap-3">
-          <div className="login-logo flex h-11 w-11 items-center justify-center rounded-2xl">
-            <Monitor className="h-5 w-5 text-white" />
+          <div className="flex h-11 items-center justify-center rounded-xl bg-white/95 px-2.5 py-1.5 shadow-sm ring-1 ring-slate-200/70">
+            <img src="/cm-logo.png" alt="CM Logo" className="h-8 w-auto object-contain" />
           </div>
           <div>
             <h1 className="text-base font-bold leading-tight text-primary sm:text-lg">{th.appName}</h1>
@@ -47,6 +47,11 @@ export default function Navbar() {
         </nav>
 
         <div className="flex items-center gap-2">
+          {user?.email && (
+            <span className="hidden items-center rounded-xl border border-slate-200/70 bg-white/70 px-3 py-1.5 text-xs font-medium text-slate-500 lg:inline-flex">
+              {user.email}
+            </span>
+          )}
           <a
             href="/display"
             target="_blank"
@@ -62,12 +67,6 @@ export default function Navbar() {
           </button>
         </div>
       </div>
-
-      {user && (
-        <div className="hidden border-t border-white/40 px-4 py-1.5 text-center text-xs text-slate-400 sm:block">
-          {user.email}
-        </div>
-      )}
 
       <nav className="flex items-center justify-around gap-1 border-t border-white/40 px-2 py-2 md:hidden">
         {navItems.map(({ to, label, icon: Icon }) => (

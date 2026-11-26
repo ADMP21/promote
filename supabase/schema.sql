@@ -16,12 +16,16 @@ CREATE TABLE IF NOT EXISTS public.images (
   image_url TEXT NOT NULL,
   active BOOLEAN NOT NULL DEFAULT true,
   display_order INTEGER NOT NULL DEFAULT 0,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  start_at TIMESTAMPTZ,
+  end_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT images_schedule_valid_check CHECK (end_at IS NULL OR start_at IS NULL OR end_at > start_at)
 );
 
 -- Index for display ordering
 CREATE INDEX IF NOT EXISTS idx_images_display_order ON public.images (display_order);
 CREATE INDEX IF NOT EXISTS idx_images_active ON public.images (active);
+CREATE INDEX IF NOT EXISTS idx_images_schedule ON public.images (start_at, end_at);
 
 -- ============================================================
 -- DISPLAY SETTINGS TABLE (Singleton)
