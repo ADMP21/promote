@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Building2,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
   Clock3,
   FileText,
   Maximize2,
-  Megaphone,
   Minimize2,
   Pause,
   Play,
+  Sparkles,
+  TreePine,
   UserRound,
   WifiOff,
 } from 'lucide-react'
@@ -21,6 +21,7 @@ import { computeRoomStatusMap, fetchBookingSnapshot, getRoomDisplayName } from '
 import { isImageScheduledNow } from '../lib/imageSchedule'
 import DisplayClock from '../components/DisplayClock'
 import BookingQrBadge from '../components/BookingQrBadge'
+import ChristmasOverlay from '../components/ChristmasOverlay'
 import { th } from '../i18n/th'
 
 const TRANSITION_MS = 1000
@@ -427,10 +428,11 @@ export default function Display() {
 
   return (
     <div
-      className={`display-mode display-poster ${hasTicker ? 'display-has-ticker' : ''} ${hasRooms ? 'display-has-rooms' : ''} ${cursorHidden ? 'display-cursor-hidden' : ''}`}
+      className={`display-mode display-poster display-theme-christmas ${hasTicker ? 'display-has-ticker' : ''} ${hasRooms ? 'display-has-rooms' : ''} ${cursorHidden ? 'display-cursor-hidden' : ''}`}
       style={{ '--display-overlay-opacity': settings.overlay_opacity }}
     >
       <img className="display-brand-background" src="/display-brand-bg.png" alt="" aria-hidden="true" />
+      <ChristmasOverlay />
 
       <header className={`display-header ${settings.show_header_overlay ? '' : 'display-header--compact'}`}>
         <div className="display-brand">
@@ -517,7 +519,7 @@ export default function Display() {
           <div className="display-empty-state">
             <div className="display-empty-card">
               <img src="/cm-logo.png" alt="CM Logo" className="display-empty-logo" draggable={false} />
-              <p className="display-empty-welcome">ยินดีต้อนรับสู่ บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด</p>
+              <p className="display-empty-welcome">สุขสันต์เทศกาลคริสต์มาส · บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด</p>
               <p className="display-empty-sub">{th.display.noContent}</p>
             </div>
           </div>
@@ -541,11 +543,11 @@ export default function Display() {
       {hasRooms && (
         <section className="display-rooms" aria-label="สถานะห้องประชุม">
           <div className="display-rooms-header">
-            <span className="display-rooms-title">
-              <Building2 aria-hidden="true" />
-              สถานะห้องประชุม
-            </span>
-            <div className="display-rooms-header-right">
+            <div className="display-rooms-header-left">
+              <span className="display-rooms-title">
+                <TreePine aria-hidden="true" />
+                สถานะห้องประชุม
+              </span>
               <div className="display-rooms-summary">
                 <span className="display-rooms-summary-item display-rooms-summary-item--free">
                   ว่าง {freeCount}
@@ -559,8 +561,8 @@ export default function Display() {
                   กำลังใช้งาน {busyCount}
                 </span>
               </div>
-              <BookingQrBadge />
             </div>
+            <BookingQrBadge />
           </div>
 
           <div className="display-rooms-grid">
@@ -654,7 +656,7 @@ export default function Display() {
       {hasTicker && (
         <footer className="display-ticker">
           <div className="display-ticker-badge">
-            <Megaphone aria-hidden="true" />
+            <Sparkles aria-hidden="true" />
             <span>ประกาศ</span>
           </div>
           <div className="display-ticker-viewport">

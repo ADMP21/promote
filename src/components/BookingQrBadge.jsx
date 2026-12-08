@@ -9,17 +9,19 @@ export default function BookingQrBadge() {
 
   useEffect(() => {
     let active = true
-    QRCode.toDataURL(BOOKING_CALENDAR_URL, {
-      width: 160,
-      margin: 1,
-      errorCorrectionLevel: 'M',
+    QRCode.toString(BOOKING_CALENDAR_URL, {
+      type: 'svg',
+      margin: 4,
+      errorCorrectionLevel: 'L',
       color: {
-        dark: '#0f172a',
+        dark: '#000000',
         light: '#ffffff',
       },
     })
-      .then((dataUrl) => {
-        if (active) setQrSrc(dataUrl)
+      .then((svg) => {
+        if (active) {
+          setQrSrc(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`)
+        }
       })
       .catch((err) => {
         console.error('Failed to generate booking QR code:', err)
@@ -34,10 +36,12 @@ export default function BookingQrBadge() {
 
   return (
     <div className="display-qr-badge" title={BOOKING_CALENDAR_URL}>
-      <img src={qrSrc} alt="QR สแกนจองห้องประชุม" draggable={false} />
+      <div className="display-qr-frame">
+        <img src={qrSrc} alt="QR สแกนจองห้องประชุม" draggable={false} />
+      </div>
       <div className="display-qr-text">
         <strong>สแกนจองห้อง</strong>
-        <span>Booking</span>
+        <span>bookingroom-cm</span>
       </div>
     </div>
   )

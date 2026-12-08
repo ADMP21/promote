@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { format } from 'date-fns'
 import { th as thLocale } from 'date-fns/locale'
-import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSun, Sun } from 'lucide-react'
+import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSun, Snowflake, Sun } from 'lucide-react'
 
 const CHIANG_MAI_WEATHER_URL =
   'https://api.open-meteo.com/v1/forecast?latitude=18.7883&longitude=98.9853&current=temperature_2m,weather_code&timezone=Asia%2FBangkok'
@@ -86,6 +86,10 @@ export default function DisplayClock() {
   return (
     <div className="display-clock">
       <div className="display-clock-meta">
+        <span className="display-clock-xmas">
+          <Snowflake aria-hidden="true" />
+          Merry Christmas
+        </span>
         <span className="display-clock-greeting">{greeting}</span>
         {weatherMeta && (
           <span className="display-clock-weather" title={weatherMeta.label}>
