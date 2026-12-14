@@ -26,11 +26,18 @@ const IMAGE_FIT_OPTIONS = [
   { value: 'cover', label: 'ขยายเต็มกรอบ (Cover)', desc: 'ซูมเต็มพื้นที่จอ ตัดขอบส่วนเกินออก' },
 ]
 
+const THEME_OPTIONS = [
+  { value: true, label: '🎄 ธีมคริสต์มาส', desc: 'หิมะตก ไฟประดับ นับถอยหลัง และกวางซานต้า' },
+  { value: false, label: '🏢 ธีมปกติ (องค์กร)', desc: 'โทนสีทางการเรียบหรู เหมาะกับทุกวัน' },
+]
+
 const TICKER_PRESETS = [
   'บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด — ยินดีต้อนรับแขกผู้มาเยือนทุกท่าน',
   'กรุณาตรวจสอบตารางการใช้ห้องประชุมก่อนเข้าใช้งาน และปิดไฟ-เครื่องปรับอากาศทุกครั้งหลังเลิกประชุม',
   'ขอความร่วมมือสวมบัตรพนักงานและรักษาความสะอาดในพื้นที่ส่วนกลาง',
 ]
+
+const OPTIONAL_COLUMNS = ['overlay_opacity', 'image_fit', 'christmas_theme']
 
 const DEFAULT_SETTINGS = {
   slide_interval: 10,
@@ -41,6 +48,7 @@ const DEFAULT_SETTINGS = {
   show_footer_ticker: true,
   overlay_opacity: 0.7,
   image_fit: 'ambient',
+  christmas_theme: true,
   ticker_text: th.settings.tickerPlaceholder,
 }
 
@@ -51,8 +59,11 @@ export default function Settings() {
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState({ type: '', text: '' })
   const [previewImages, setPreviewImages] = useState([])
-  const [overlaySupported, setOverlaySupported] = useState(true)
-  const [imageFitSupported, setImageFitSupported] = useState(true)
+  const [supportedColumns, setSupportedColumns] = useState({
+    overlay_opacity: true,
+    image_fit: true,
+    christmas_theme: true,
+  })
 
   useEffect(() => {
     fetchSettings()
@@ -72,8 +83,11 @@ export default function Settings() {
       const { data, error } = await supabase.from('display_settings').select('*').single()
       if (error && error.code !== 'PGRST116') throw error
       if (data) {
-        setOverlaySupported(Object.hasOwn(data, 'overlay_opacity'))
-        setImageFitSupported(Object.hasOwn(data, 'image_fit'))
+        setSupportedColumns({
+          overlay_opacity: Object.hasOwn(data, 'overlay_opacity'),
+          image_fit: Object.hasOwn(data, 'image_fit'),
+          christmas_theme: Object.hasOwn(data, 'christmas_theme'),
+        })
         const loaded = {
           slide_interval: data.slide_interval,
           transition_effect: data.transition_effect,
@@ -83,6 +97,7 @@ export default function Settings() {
           show_footer_ticker: data.show_footer_ticker,
           overlay_opacity: data.overlay_opacity ?? DEFAULT_SETTINGS.overlay_opacity,
           image_fit: data.image_fit ?? DEFAULT_SETTINGS.image_fit,
+          christmas_theme: data.christmas_theme ?? DEFAULT_SETTINGS.christmas_theme,
           ticker_text: data.ticker_text,
         }
         setSettings(loaded)
@@ -105,6 +120,7 @@ export default function Settings() {
       settings.show_footer_ticker !== initialSettings.show_footer_ticker ||
       settings.overlay_opacity !== initialSettings.overlay_opacity ||
       settings.image_fit !== initialSettings.image_fit ||
+      settings.christmas_theme !== initialSettings.christmas_theme ||
       settings.ticker_text !== initialSettings.ticker_text,
     [settings, initialSettings]
   )
@@ -124,8 +140,9 @@ export default function Settings() {
         show_header_overlay: settings.show_header_overlay,
         show_footer_ticker: settings.show_footer_ticker,
         ticker_text: settings.ticker_text,
-        ...(overlaySupported ? { overlay_opacity: settings.overlay_opacity } : {}),
-        ...(imageFitSupported ? { image_fit: settings.image_fit } : {}),
+        ...(supportedColumns.overlay_opacity ? { overlay_opacity: settings.overlay_opacity } : {}),
+        ...(supportedColumns.image_fit ? { image_fit: settings.image_fit } : {}),
+        ...(supportedColumns.christmas_theme ? { christmas_theme: settings.christmas_theme } : {}),
       }
 
       const saveValues = (values) =>
@@ -136,44 +153,37 @@ export default function Settings() {
               .eq('id', existing.id)
           : supabase.from('display_settings').insert(values)
 
-      let { error } = await saveValues(payload)
-      let opacitySaved = overlaySupported
-      let fitSaved = imageFitSupported
+      const nextSupported = { ...supportedColumns }
+      const workingPayload = { ...payload }
+      const skipped = []
 
-      if (error && /(overlay_opacity|image_fit)/.test(error.message) && /(schema cache|column)/i.test(error.message)) {
-        const fallback = { ...payload }
-        if (/overlay_opacity/.test(error.message)) {
-          delete fallback.overlay_opacity
-          opacitySaved = false
-          setOverlaySupported(false)
-        }
-        if (/image_fit/.test(error.message)) {
-          delete fallback.image_fit
-          fitSaved = false
-          setImageFitSupported(false)
-        }
-        const fallbackResult = await saveValues(fallback)
-        error = fallbackResult.error
-        if (error && /(overlay_opacity|image_fit)/.test(error.message) && /(schema cache|column)/i.test(error.message)) {
-          delete fallback.overlay_opacity
-          delete fallback.image_fit
-          opacitySaved = false
-          fitSaved = false
-          setOverlaySupported(false)
-          setImageFitSupported(false)
-          const secondFallback = await saveValues(fallback)
-          error = secondFallback.error
-        }
+      let { error } = await saveValues(workingPayload)
+
+      for (let attempt = 0; attempt < OPTIONAL_COLUMNS.length && error; attempt++) {
+        if (!/(schema cache|column)/i.test(error.message)) break
+        const missingCol = OPTIONAL_COLUMNS.find(
+          (col) => col in workingPayload && error.message.includes(col)
+        )
+        if (!missingCol) break
+        delete workingPayload[missingCol]
+        nextSupported[missingCol] = false
+        skipped.push(missingCol)
+        const retryResult = await saveValues(workingPayload)
+        error = retryResult.error
+      }
+
+      if (skipped.length > 0) {
+        setSupportedColumns(nextSupported)
       }
       if (error) throw error
 
       setInitialSettings(settings)
       setMessage(
-        opacitySaved && fitSaved
+        skipped.length === 0
           ? { type: 'success', text: th.settings.saved }
           : {
               type: 'warning',
-              text: 'บันทึกค่าหลักแล้ว แต่ต้องรัน SQL migration (overlay_opacity / image_fit) บน Supabase ก่อนจึงจะบันทึกตัวเลือกภาพ/ความทึบถาวรได้',
+              text: `บันทึกค่าหลักแล้ว แต่ต้องรัน SQL migration สำหรับคอลัมน์ (${skipped.join(', ')}) บน Supabase ก่อนจึงจะบันทึกค่านั้นถาวรได้`,
             }
       )
     } catch (err) {
@@ -236,6 +246,32 @@ export default function Settings() {
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
         <form onSubmit={handleSave} className="space-y-6">
+          <GlassCard title="ธีมหน้าจอแสดงผล" subtitle="สลับระหว่างธีมเทศกาลคริสต์มาสและธีมองค์กรปกติได้ทันที">
+            {!supportedColumns.christmas_theme && (
+              <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                ทดลองดูในภาพตัวอย่างได้ แต่ต้องรันไฟล์ SQL `supabase/migrations/20261214_add_christmas_theme.sql` ใน Supabase ก่อนจึงจะบันทึกค่านี้ได้
+              </p>
+            )}
+            <div className="grid gap-2.5 sm:grid-cols-2" role="group" aria-label="ธีมหน้าจอแสดงผล">
+              {THEME_OPTIONS.map((option) => (
+                <button
+                  key={String(option.value)}
+                  type="button"
+                  onClick={() => update('christmas_theme', option.value)}
+                  aria-pressed={settings.christmas_theme === option.value}
+                  className={`rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                    settings.christmas_theme === option.value
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-primary/40'
+                  }`}
+                >
+                  <p className="text-sm font-semibold">{option.label}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{option.desc}</p>
+                </button>
+              ))}
+            </div>
+          </GlassCard>
+
           <GlassCard title={th.settings.slideshow} subtitle={th.settings.slideshowDesc}>
             <div className="grid gap-8 sm:grid-cols-2">
               <div>
@@ -330,7 +366,7 @@ export default function Settings() {
           </GlassCard>
 
           <GlassCard title="ความทึบของแผงทับภาพ" subtitle="ปรับพื้นหลังเวลา สถานะห้อง และแถบข้อความให้เหมาะกับโปสเตอร์">
-            {!overlaySupported && (
+            {!supportedColumns.overlay_opacity && (
               <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
                 ทดลองดูในภาพตัวอย่างได้ แต่ต้องเพิ่มคอลัมน์ overlay_opacity ใน Supabase ก่อนจึงจะบันทึกค่านี้ได้
               </p>

@@ -16,6 +16,7 @@ export default function DisplayPreview({ settings, images }) {
   const image = images[index % images.length]
   const previousImage = previousIndex === null ? null : images[previousIndex % images.length]
   const isAmbient = settings.image_fit !== 'cover'
+  const isChristmas = settings.christmas_theme !== false
 
   useEffect(() => {
     let active = true
@@ -108,7 +109,7 @@ export default function DisplayPreview({ settings, images }) {
       </div>
 
       <div
-        className={`settings-preview ${orientation === 'landscape' ? 'settings-preview--landscape' : ''}`}
+        className={`settings-preview ${orientation === 'landscape' ? 'settings-preview--landscape' : ''} ${isChristmas ? 'settings-preview--christmas' : ''}`}
         style={{ '--display-overlay-opacity': settings.overlay_opacity }}
       >
         <img className="settings-preview-brand-background" src="/display-brand-bg.png" alt="" />
@@ -177,7 +178,10 @@ export default function DisplayPreview({ settings, images }) {
         </div>
         {settings.show_footer_ticker && settings.ticker_text && (
           <div className="settings-preview-ticker">
-            <span>{settings.ticker_text}</span>
+            <span>
+              {isChristmas ? '🦌🛷 ' : ''}
+              {settings.ticker_text}
+            </span>
           </div>
         )}
       </div>

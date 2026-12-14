@@ -110,6 +110,126 @@ function StarFlakeSvg() {
   )
 }
 
+function BaubleSvg({ primary = '#e11d48', highlight = '#fda4af', gradId = 'bauble-crimson' }) {
+  return (
+    <svg viewBox="0 0 40 76" fill="none">
+      <line x1="20" y1="0" x2="20" y2="28" stroke="rgba(253, 224, 71, 0.72)" strokeWidth="1.6" />
+      <rect x="15" y="27" width="10" height="6" rx="2" fill="#facc15" />
+      <circle cx="20" cy="24" r="3" stroke="#fde047" strokeWidth="1.4" fill="none" />
+      <defs>
+        <radialGradient id={gradId} cx="35%" cy="30%" r="65%">
+          <stop offset="0%" stopColor={highlight} />
+          <stop offset="55%" stopColor={primary} />
+          <stop offset="100%" stopColor="#1e1b18" />
+        </radialGradient>
+      </defs>
+      <circle cx="20" cy="50" r="17" fill={`url(#${gradId})`} stroke="rgba(253, 224, 71, 0.55)" strokeWidth="1.2" />
+      <path d="M7 49 Q20 55 33 49" stroke="rgba(253, 224, 71, 0.7)" strokeWidth="1.5" fill="none" />
+      <circle cx="14" cy="43" r="2.6" fill="rgba(255, 255, 255, 0.45)" />
+    </svg>
+  )
+}
+
+export function HollyCornerSvg() {
+  return (
+    <svg viewBox="0 0 56 56" fill="none">
+      <path
+        d="M8 22 C14 10, 24 10, 28 18 C22 22, 16 25, 8 22 Z"
+        fill="#15803d"
+        stroke="#4ade80"
+        strokeOpacity="0.65"
+        strokeWidth="1.2"
+      />
+      <path
+        d="M14 44 C8 32, 10 22, 20 22 C22 29, 21 37, 14 44 Z"
+        fill="#166534"
+        stroke="#4ade80"
+        strokeOpacity="0.65"
+        strokeWidth="1.2"
+      />
+      <path
+        d="M20 20 C27 11, 39 13, 42 22 C34 25, 26 24, 20 20 Z"
+        fill="#22c55e"
+        fillOpacity="0.82"
+        stroke="#86efac"
+        strokeOpacity="0.65"
+        strokeWidth="1.1"
+      />
+      <circle cx="19" cy="21" r="4" fill="#ef4444" stroke="#fecdd3" strokeWidth="0.9" />
+      <circle cx="25" cy="25" r="3.6" fill="#dc2626" stroke="#fecdd3" strokeWidth="0.9" />
+      <circle cx="16" cy="27" r="3.4" fill="#b91c1c" stroke="#fecdd3" strokeWidth="0.8" />
+      <circle cx="18" cy="19.5" r="1" fill="#fff" fillOpacity="0.7" />
+    </svg>
+  )
+}
+
+export function SantaSleighSvg() {
+  return (
+    <svg viewBox="0 0 118 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+      {/* Reins */}
+      <path d="M36 22 Q54 27 72 24" stroke="#fde047" strokeWidth="1.2" strokeOpacity="0.85" />
+      {/* Reindeer (facing left) */}
+      <g>
+        {/* Antlers */}
+        <path d="M19 10 L17 3 M17 6 L13 4 M17 7 L21 4" stroke="#fde68a" strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M23 10 L25 4 M25 6 L29 5" stroke="#fde68a" strokeWidth="1.2" strokeLinecap="round" />
+        {/* Head & Neck */}
+        <ellipse cx="18" cy="14" rx="5.2" ry="3.4" fill="#b45309" />
+        <path d="M20 15 L25 22 L19 23 Z" fill="#92400e" />
+        {/* Rudolph nose */}
+        <circle cx="12.2" cy="14.2" r="2" fill="#ef4444" />
+        <circle cx="12.2" cy="14.2" r="3.4" fill="#ef4444" fillOpacity="0.32" />
+        {/* Body */}
+        <ellipse cx="30" cy="24" rx="10" ry="5.2" fill="#b45309" />
+        {/* Tail */}
+        <ellipse cx="40.5" cy="22" rx="2.2" ry="1.6" fill="#fef3c7" />
+        {/* Collar */}
+        <path d="M21 20 Q24 22 25 25" stroke="#ef4444" strokeWidth="2.2" strokeLinecap="round" />
+        <circle cx="22.5" cy="24" r="1.4" fill="#fde047" />
+        {/* Galloping legs */}
+        <path d="M24 27 L18 35" stroke="#92400e" strokeWidth="2.1" strokeLinecap="round" />
+        <path d="M27 28 L25 36" stroke="#78350f" strokeWidth="2" strokeLinecap="round" />
+        <path d="M35 28 L39 36" stroke="#92400e" strokeWidth="2.1" strokeLinecap="round" />
+        <path d="M38 26 L44 33" stroke="#78350f" strokeWidth="2" strokeLinecap="round" />
+      </g>
+      {/* Sleigh & Santa */}
+      <g>
+        {/* Gift sack */}
+        <ellipse cx="96" cy="19" rx="7.5" ry="6.5" fill="#15803d" stroke="#86efac" strokeWidth="0.9" />
+        <rect x="92" y="13" width="4" height="4" rx="0.8" fill="#fde047" />
+        {/* Santa */}
+        <circle cx="84" cy="14" r="4.2" fill="#fde68a" />
+        {/* Hat */}
+        <path d="M80 12 C82 6, 89 6, 92 11 Z" fill="#dc2626" />
+        <circle cx="92.5" cy="11" r="1.6" fill="#ffffff" />
+        <rect x="79.5" y="11" width="9" height="2" rx="1" fill="#ffffff" />
+        {/* Beard */}
+        <path d="M80 15 Q82 20 86 17" fill="#ffffff" />
+        {/* Coat */}
+        <path d="M78 18 C78 16, 89 16, 90 24 L78 24 Z" fill="#dc2626" />
+        {/* Sleigh body */}
+        <path
+          d="M68 23 L76 23 L78 28 L104 28 C108 28, 111 22, 108 19 L105 22 L102 22 L100 32 L74 32 C70 32, 67 27, 68 23 Z"
+          fill="#b91c1c"
+          stroke="#fde047"
+          strokeWidth="1.2"
+          strokeLinejoin="round"
+        />
+        {/* Runners */}
+        <path
+          d="M63 34 C66 37, 70 37, 75 37 L107 37 C111 37, 113 34, 111 32"
+          stroke="#fde047"
+          strokeWidth="2"
+          strokeLinecap="round"
+          fill="none"
+        />
+        <line x1="78" y1="32" x2="78" y2="37" stroke="#fde047" strokeWidth="1.5" />
+        <line x1="98" y1="32" x2="98" y2="37" stroke="#fde047" strokeWidth="1.5" />
+      </g>
+    </svg>
+  )
+}
+
 export default function ChristmasOverlay() {
   return (
     <>
@@ -134,6 +254,12 @@ export default function ChristmasOverlay() {
               }}
             />
           ))}
+        </div>
+        <div className="display-xmas-bauble display-xmas-bauble--left">
+          <BaubleSvg primary="#e11d48" highlight="#fda4af" gradId="bauble-crimson-left" />
+        </div>
+        <div className="display-xmas-bauble display-xmas-bauble--right">
+          <BaubleSvg primary="#d97706" highlight="#fef08a" gradId="bauble-gold-right" />
         </div>
       </div>
 

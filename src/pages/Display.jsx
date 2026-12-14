@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Building2,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
   Clock3,
   FileText,
   Maximize2,
+  Megaphone,
   Minimize2,
   Pause,
   Play,
@@ -21,7 +23,7 @@ import { computeRoomStatusMap, fetchBookingSnapshot, getRoomDisplayName } from '
 import { isImageScheduledNow } from '../lib/imageSchedule'
 import DisplayClock from '../components/DisplayClock'
 import BookingQrBadge from '../components/BookingQrBadge'
-import ChristmasOverlay from '../components/ChristmasOverlay'
+import ChristmasOverlay, { HollyCornerSvg, SantaSleighSvg } from '../components/ChristmasOverlay'
 import { th } from '../i18n/th'
 
 const TRANSITION_MS = 1000
@@ -36,6 +38,7 @@ const DEFAULT_SETTINGS = {
   show_footer_ticker: true,
   overlay_opacity: 0.7,
   image_fit: 'ambient',
+  christmas_theme: true,
   ticker_text: 'บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด',
 }
 
@@ -130,6 +133,7 @@ export default function Display() {
           show_footer_ticker: data.show_footer_ticker,
           overlay_opacity: data.overlay_opacity ?? DEFAULT_SETTINGS.overlay_opacity,
           image_fit: data.image_fit ?? DEFAULT_SETTINGS.image_fit,
+          christmas_theme: data.christmas_theme ?? DEFAULT_SETTINGS.christmas_theme,
           ticker_text: data.ticker_text,
         })
       }
@@ -419,6 +423,7 @@ export default function Display() {
   const previousImage = prevIndex !== null ? images[prevIndex] : null
   const hasTicker = settings.show_footer_ticker && settings.ticker_text
   const hasRooms = rooms.length > 0
+  const isChristmas = settings.christmas_theme !== false
   const busyCount = rooms.reduce((count, room) => count + (roomStatusMap[room.id]?.isBusy ? 1 : 0), 0)
   const soonCount = rooms.reduce(
     (count, room) => count + (!roomStatusMap[room.id]?.isBusy && roomStatusMap[room.id]?.isStartingSoon ? 1 : 0),
@@ -428,18 +433,18 @@ export default function Display() {
 
   return (
     <div
-      className={`display-mode display-poster display-theme-christmas ${hasTicker ? 'display-has-ticker' : ''} ${hasRooms ? 'display-has-rooms' : ''} ${cursorHidden ? 'display-cursor-hidden' : ''}`}
+      className={`display-mode display-poster ${isChristmas ? 'display-theme-christmas' : ''} ${hasTicker ? 'display-has-ticker' : ''} ${hasRooms ? 'display-has-rooms' : ''} ${cursorHidden ? 'display-cursor-hidden' : ''}`}
       style={{ '--display-overlay-opacity': settings.overlay_opacity }}
     >
       <img className="display-brand-background" src="/display-brand-bg.png" alt="" aria-hidden="true" />
-      <ChristmasOverlay />
+      {isChristmas && <ChristmasOverlay />}
 
       <header className={`display-header ${settings.show_header_overlay ? '' : 'display-header--compact'}`}>
         <div className="display-brand">
           <img src="/cm-logo.png" alt="CM Logo" className="display-logo-img" draggable={false} />
         </div>
 
-        {settings.show_header_overlay && <DisplayClock />}
+        {settings.show_header_overlay && <DisplayClock christmasTheme={isChristmas} />}
       </header>
 
       {((settings.fullscreen_mode && !isFullscreen) || fullscreenError) && (
@@ -519,7 +524,11 @@ export default function Display() {
           <div className="display-empty-state">
             <div className="display-empty-card">
               <img src="/cm-logo.png" alt="CM Logo" className="display-empty-logo" draggable={false} />
-              <p className="display-empty-welcome">สุขสันต์เทศกาลคริสต์มาส · บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด</p>
+              <p className="display-empty-welcome">
+                {isChristmas
+                  ? 'สุขสันต์เทศกาลคริสต์มาส · บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด'
+                  : 'ยินดีต้อนรับสู่ บริษัทเชียงใหม่โฟรเซ่นฟู้ดส์ จำกัด'}
+              </p>
               <p className="display-empty-sub">{th.display.noContent}</p>
             </div>
           </div>
@@ -542,10 +551,19 @@ export default function Display() {
 
       {hasRooms && (
         <section className="display-rooms" aria-label="สถานะห้องประชุม">
+          {isChristmas && (
+            <>
+              <div className="display-xmas-snowcap" aria-hidden="true" />
+              <span className="display-xmas-holly display-xmas-holly--tl" aria-hidden="true">
+                <HollyCornerSvg />
+              </span>
+            </>
+          )}
+
           <div className="display-rooms-header">
             <div className="display-rooms-header-left">
               <span className="display-rooms-title">
-                <TreePine aria-hidden="true" />
+                {isChristmas ? <TreePine aria-hidden="true" /> : <Building2 aria-hidden="true" />}
                 สถานะห้องประชุม
               </span>
               <div className="display-rooms-summary">
@@ -656,21 +674,49 @@ export default function Display() {
       {hasTicker && (
         <footer className="display-ticker">
           <div className="display-ticker-badge">
-            <Sparkles aria-hidden="true" />
+            {isChristmas ? <Sparkles aria-hidden="true" /> : <Megaphone aria-hidden="true" />}
             <span>ประกาศ</span>
           </div>
           <div className="display-ticker-viewport">
             <div className="display-ticker-track">
               <div className="display-ticker-group">
-                <span>{settings.ticker_text}</span>
+                <span className="display-ticker-item">
+                  {isChristmas && (
+                    <span className="display-ticker-sleigh" aria-hidden="true">
+                      <SantaSleighSvg />
+                    </span>
+                  )}
+                  <span>{settings.ticker_text}</span>
+                </span>
                 <span className="display-ticker-dot" aria-hidden="true">•</span>
-                <span>{settings.ticker_text}</span>
+                <span className="display-ticker-item">
+                  {isChristmas && (
+                    <span className="display-ticker-sleigh" aria-hidden="true">
+                      <SantaSleighSvg />
+                    </span>
+                  )}
+                  <span>{settings.ticker_text}</span>
+                </span>
                 <span className="display-ticker-dot" aria-hidden="true">•</span>
               </div>
               <div className="display-ticker-group" aria-hidden="true">
-                <span>{settings.ticker_text}</span>
+                <span className="display-ticker-item">
+                  {isChristmas && (
+                    <span className="display-ticker-sleigh">
+                      <SantaSleighSvg />
+                    </span>
+                  )}
+                  <span>{settings.ticker_text}</span>
+                </span>
                 <span className="display-ticker-dot">•</span>
-                <span>{settings.ticker_text}</span>
+                <span className="display-ticker-item">
+                  {isChristmas && (
+                    <span className="display-ticker-sleigh">
+                      <SantaSleighSvg />
+                    </span>
+                  )}
+                  <span>{settings.ticker_text}</span>
+                </span>
                 <span className="display-ticker-dot">•</span>
               </div>
             </div>

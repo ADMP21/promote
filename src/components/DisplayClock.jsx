@@ -22,6 +22,26 @@ function getThaiGreeting(hour) {
   return 'สวัสดีตอนค่ำ'
 }
 
+function getHolidayCountdownLabel(date) {
+  const bangkokYmd = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+  const [year, month, day] = bangkokYmd.split('-').map(Number)
+
+  if (month === 12) {
+    if (day < 25) return `อีก ${25 - day} วันถึงคริสต์มาส`
+    if (day === 25) return 'สุขสันต์วันคริสต์มาส!'
+    return `อีก ${32 - day} วันสู่ปีใหม่ ${year + 1}`
+  }
+  if (month === 1 && day <= 7) {
+    return `สวัสดีปีใหม่ ${year}!`
+  }
+  return 'Merry Christmas'
+}
+
 function getWeatherMeta(code) {
   if (code === 0) return { Icon: Sun, label: 'แจ่มใส' }
   if (code === 1 || code === 2) return { Icon: CloudSun, label: 'มีเมฆบางส่วน' }
@@ -32,7 +52,7 @@ function getWeatherMeta(code) {
   return { Icon: CloudSun, label: 'เชียงใหม่' }
 }
 
-export default function DisplayClock() {
+export default function DisplayClock({ christmasTheme = false }) {
   const [now, setNow] = useState(() => new Date())
   const [weather, setWeather] = useState(null)
 
@@ -81,15 +101,18 @@ export default function DisplayClock() {
   const hours = format(now, 'HH')
   const minutes = format(now, 'mm')
   const greeting = getThaiGreeting(getBangkokHour(now))
+  const holidayLabel = christmasTheme ? getHolidayCountdownLabel(now) : null
   const weatherMeta = weather ? getWeatherMeta(weather.code) : null
 
   return (
     <div className="display-clock">
       <div className="display-clock-meta">
-        <span className="display-clock-xmas">
-          <Snowflake aria-hidden="true" />
-          Merry Christmas
-        </span>
+        {holidayLabel && (
+          <span className="display-clock-xmas">
+            <Snowflake aria-hidden="true" />
+            {holidayLabel}
+          </span>
+        )}
         <span className="display-clock-greeting">{greeting}</span>
         {weatherMeta && (
           <span className="display-clock-weather" title={weatherMeta.label}>
